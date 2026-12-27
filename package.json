@@ -1,0 +1,1 @@
+{"name":"heavygear-website","private":true,"type":"module","scripts":{"build":"node photos.mjs && node build.mjs"}}

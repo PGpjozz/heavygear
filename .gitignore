@@ -1,0 +1,4 @@
+dist/
+photos.json
+node_modules/
+.vercel
