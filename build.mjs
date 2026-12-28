@@ -1,7 +1,7 @@
 import {mkdirSync,writeFileSync,copyFileSync,cpSync,existsSync,readFileSync} from 'node:fs';
 import {courses,groups,prices} from './machines.mjs';
 // HeavyGear takes enquiries and passes them to a training provider. Set live to true to let search engines list the site.
-const site={name:'HeavyGear',live:false,whatsapp:'27786101360'};
+const site={name:'HeavyGear',live:true,whatsapp:'27786101360'};
 const photos=JSON.parse(readFileSync('photos.json','utf8'));
 const src=id=>existsSync(`photos/${id}.jpg`)?`photos/${id}.jpg`:photos[id].img;
 const pic=(id,alt)=>`<img src="${src(id)}" alt="${alt||''}" width="1280" height="853"${alt?'':' loading="lazy"'}>`;
@@ -19,7 +19,7 @@ const places=[['Warehouses and stores','Indoor shift work moving and stacking go
 const parts=url=>{
  const ask=(id,t)=>`<a class="btn" href="${url('contact',id)}" data-pick="${id}">${t}</a>`;
  const card=(c,h='h3')=>`<a class="card" href="${url(c.id)}">${pic(c.id)}<div><${h}>${c.n}</${h}><p>${c.s}</p><p class="cost"><span>${prices[c.id]?'Estimated price':'Price'}</span>${prices[c.id]?price(c.id):'On request'}</p><b>See this course</b></div></a>`;
- const header=on=>`<div class="note"><p class="in">Preview site. We are still setting up, so details may change.</p></div><header><div class="in"><a class="logo" href="${url('home')}">${site.name}</a><nav aria-label="Main">${[['home','Home'],['courses','Courses'],['careers','Careers'],['about','About'],['contact','Contact']].map(([i,n])=>`<a href="${url(i)}" data-nav="${i}"${i===on?' aria-current="page"':''}>${n}</a>`).join('')}</nav></div></header>`;
+ const header=on=>`<header><div class="in"><a class="logo" href="${url('home')}">${site.name}</a><nav aria-label="Main">${[['home','Home'],['courses','Courses'],['careers','Careers'],['about','About'],['contact','Contact']].map(([i,n])=>`<a href="${url(i)}" data-nav="${i}"${i===on?' aria-current="page"':''}>${n}</a>`).join('')}</nav></div></header>`;
  const footer=`<footer><div class="in"><div><p class="logo">${site.name}</p><p>We help people in South Africa find machine operator training.</p><p>WhatsApp or call ${phone}</p>${Object.keys(photos).length?`<p><a href="${url('credits')}">Photo credits</a></p>`:''}</div><nav aria-label="Courses">${courses.map(c=>`<a href="${url(c.id)}">${c.n}</a>`).join('')}</nav></div></footer>`;
  const pages={
 home:{t:'Heavy machinery operator training',d:'Find operator training in South Africa for forklifts, excavators, dump trucks, cranes and more.',b:`${hero('home','Heavy machine at work','Train for a job behind the controls','Tell us which machine you want to operate. We pass your enquiry to a training provider who can help you get started.',`<div class="row"><a class="btn" href="${url('contact')}">Ask about a course</a><a class="btn alt" href="${url('careers')}">See where you could work</a></div>`)}
