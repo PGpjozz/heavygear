@@ -1,4 +1,4 @@
-// Needs an empty Postgres with db/schema.sql loaded: DATABASE_URL=... DATABASE_SSL=off npm test
+// Needs an empty Postgres with db/schema.sql and db/002-dashboard.sql loaded: DATABASE_URL=... DATABASE_SSL=off npm test
 import test from 'node:test';import assert from 'node:assert/strict';import {createHmac} from 'node:crypto';
 process.env.APP_SECRET??='test-secret-test-secret-test-secret-1234';
 const app=(await import('./api/index.mjs')).default;const {q,sha,idOf,phoneOf}=await import('./lib/core.mjs');
@@ -62,4 +62,16 @@ test('WhatsApp stays off, then answers signed messages only',async()=>{
  for(const[i,t]of ['hi','excavator','yes','Wa Test','Giyani','later','1','1'].entries())await msg('m'+i,t);await msg('m7','1');
  globalThis.fetch=real;assert.equal(sent.length,8);assert.match(sent[7].text.body,/reference is HG/);
  const r=await q(`select * from app.bookings where source='whatsapp'`);assert.equal(r.length,1);assert.equal(r[0].course_id,'excavator')});
+test('to-do actions, history, alerts and the morning run',async()=>{
+ const D=await call('admin/data',{}),{id}=await call('admin/save',{name:'Todo Test',phone:'0829998888',course_id:'grader',status:'new',total:'5000'});
+ const get=async()=>(await call('admin/data',{})).bookings.find(b=>b.id===id);
+ await call('admin/touch',{id,action:'contacted'});let b=await get();assert.equal(b.status,'contacted');assert.ok(b.follow_up>D.today);
+ assert.equal((await call('admin/touch',{id,action:'completed'})).status,400);assert.equal((await call('admin/touch',{id,action:'junk'})).status,400);
+ await call('admin/save',{...b,total:'5000',status:'confirmed',training_date:D.today});await call('admin/touch',{id,action:'completed'});b=await get();assert.equal(b.completed_on,D.today);
+ const w=(await call('admin/history',{id})).events.map(e=>e.what);assert.equal(w[0],'Training completed');assert.ok(w.includes('Contacted changed to Confirmed'));assert.equal(w.at(-1),'Added by you');
+ const wait=(await call('admin/data',{})).bookings.find(b=>b.name==='Wait Test');assert.equal(wait.preferred,'Waiting list');
+ const keys={p256dh:'a',auth:'b'};for(const endpoint of ['https://evil.test/x','http://fcm.googleapis.com/x','https://fcm.googleapis.com.evil.test/x'])assert.equal((await call('admin/device',{sub:{endpoint,keys}})).status,400);
+ assert.equal((await call('admin/device',{sub:{endpoint:'https://fcm.googleapis.com/fcm/send/x',keys}})).status,200);assert.equal((await call('admin/device',{off:'https://fcm.googleapis.com/fcm/send/x'})).status,200);assert.equal((await q('select * from app.devices')).length,0);
+ assert.equal(Buffer.from(D.pushKey,'base64url').length,65);
+ const tidy=h=>app.fetch(new Request('http://x.test/api/index?r=tidy',{headers:h}));assert.equal((await tidy({})).status,401);process.env.CRON_SECRET='c';assert.equal((await tidy({authorization:'Bearer c'})).status,200)});
 test('sign-in tries are limited',async()=>{let s;for(let i=0;i<12;i++)s=await call('login',{password:'no'});assert.equal(s.status,429)});

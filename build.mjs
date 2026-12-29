@@ -56,6 +56,7 @@ const fonts='<link rel="stylesheet" href="https://fonts.googleapis.com/css2?fami
  mkdirSync('dist',{recursive:true});
  for(const [id,g] of Object.entries(pages))writeFileSync(`dist/${id==='home'?'index':id}.html`,`<!DOCTYPE html><html lang="en-ZA"><head><meta charset="utf-8"><title>${g.t} | ${site.name}</title><meta name="description" content="${g.d}">${site.live?'':'<meta name="robots" content="noindex">'}<meta name="viewport" content="width=device-width,initial-scale=1">${fonts}<link rel="stylesheet" href="style.css"><link rel="icon" href="logo-mark.svg"></head><body>${header(g.course?'courses':id)}<main>${g.b}</main>${footer}<script src="app.js"></script><script src="gearbot.js"></script></body></html>`);
  for(const f of ['style.css','app.js','gearbot.js','logo-mark.svg'])copyFileSync(f,'dist/'+f);
+  for(const f of ['sw.js','admin.webmanifest','icon-192.png','icon-512.png','badge.png'])copyFileSync('admin/'+f,'dist/'+f);
  for(const f of ['admin.html','admin.js','admin.css','document.html','document.js'])writeFileSync('dist/'+f,readFileSync('admin/'+f,'utf8').replaceAll('<!--logo-->',logo));
  if(existsSync('photos'))cpSync('photos','dist/photos',{recursive:true});
 }

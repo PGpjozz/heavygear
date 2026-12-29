@@ -9,12 +9,12 @@ The HeavyGear Training website, with the GearBot booking chat, invoices, certifi
 
 - `gearbot.js`: the chat window. `lib/bot.mjs` holds its script, which also serves WhatsApp once the four `WA_` settings exist.
 - `admin/`: the dashboard, and the invoice and certificate page.
-- `api/index.mjs`, `lib/core.mjs`: the server. `db/schema.sql`: the database.
+- `api/index.mjs`, `lib/core.mjs`: the server. `db/`: the database, in the order the files run. `lib/alerts.mjs` and `admin/sw.js`: phone alerts. Vercel runs `/api/tidy` every morning, which needs `CRON_SECRET`.
 
 Build it with `npm install && npm run build` (Node 22 or newer), then `npm run dev`. The server needs `DATABASE_URL` and `APP_SECRET` (32 or more random characters, used to encrypt ID numbers, so never lose or change it).
 
 The database is on Supabase (Frankfurt), reached through its transaction pooler.
 
-To set up a new copy: load `db/schema.sql`, give `heavygear_app` a login password, add both settings on Vercel, and store the hash of a one-time setup token in `app.settings.setup_hash`. The owner opens `/admin#setup=TOKEN` to choose a password.
+To set up a new copy: run the files in `db/`, give `heavygear_app` a login password, add both settings on Vercel, and store the hash of a one-time setup token in `app.settings.setup_hash`. The owner opens `/admin#setup=TOKEN` to choose a password.
 
 Machines with an operator code show "Opening soon" with a waiting list. Bookings, payments, invoices and certificates for them open when Settings holds the accreditation number, its issuer and the machines it covers.
