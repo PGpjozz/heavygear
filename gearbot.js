@@ -1,7 +1,7 @@
 // The GearBot chat window. The conversation itself is scripted in lib/bot.mjs.
 {
 const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
-const wa=(text)=>'https://wa.me/27786101360?text='+encodeURIComponent(text);
+const wa=(text)=>`https://wa.me/${window.hgPhone||'27786101360'}?text=`+encodeURIComponent(text);
 const open=el('button',{id:'gb-open',className:'btn',textContent:'Book with GearBot'});document.body.append(open);
 let box,log,input,state,busy;
 const add=(t,me)=>{log.append(el('p',{textContent:t,className:me?'me':''}));log.scrollTop=1e9};

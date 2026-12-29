@@ -1,3 +1,11 @@
+// Prices and the WhatsApp number set in the dashboard replace the ones built into the page.
+fetch('/api/site').then(r=>r.ok?r.json():Promise.reject()).then(s=>{
+ const rand=n=>'R'+n.toLocaleString('en-US'),all=q=>document.querySelectorAll(q);window.hgPhone=s.whatsapp;
+ for(const a of all('[data-wa]')){a.href='https://wa.me/'+s.whatsapp;a.textContent=s.whatsapp.startsWith('27')?'0'+s.whatsapp.slice(2).replace(/(..)(...)(....)/,'$1 $2 $3'):'+'+s.whatsapp}
+ for(const f of all('[data-whatsapp]'))f.dataset.whatsapp=s.whatsapp;
+ for(const e of all('[data-price]')){const p=s.prices[e.dataset.price];if(!p)continue;e.querySelector('span,h2').textContent='Price';e.querySelector('b').textContent=p[0]===p[1]?rand(p[0]):`${rand(p[0])} to ${rand(p[1])}`}
+ for(const e of all('[data-note]'))if(s.prices[e.dataset.note])e.replaceChildren(Object.assign(document.createElement('p'),{textContent:'We confirm the final price, dates and place before you book. Ask if the medical, licence card and VAT are included.'}));
+}).catch(()=>{});
 {
 const $=s=>document.querySelector(s),f=$('#ask');
 if(f){

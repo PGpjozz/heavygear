@@ -35,7 +35,7 @@ test('money, invoice and certificate',async()=>{
  const inv=await call('document',{t:x.invoice_token});assert.deepEqual([inv.no,inv.total,inv.paid,inv.deposit],[1001,400000,200000,200000]);assert.ok(!JSON.stringify(inv).includes(ID));
  assert.equal((await call('admin/certificate',{id:b.id})).status,400);
  await call('admin/save',{...v,status:'completed',completed_on:D.today});
- const S={business:'HeavyGear Training',deposit:50,instructor:'I. Test',accreditation:'123'};await call('admin/settings',S);
+ const S={business:'HeavyGear Training',deposit:50,whatsapp:'0821112222','lo-tlb':'4500',instructor:'I. Test',accreditation:'123'};await call('admin/settings',S);
  assert.match((await call('admin/certificate',{id:b.id})).error,/accreditation/);
  await call('admin/settings',{...S,issuer:'TETA',covers:['crane','reach-truck']});assert.equal((await call('admin/certificate',{id:b.id})).status,400);
  await call('admin/settings',{...S,issuer:'TETA',covers:['forklift']});assert.equal((await call('admin/certificate',{id:b.id})).status,200);
@@ -44,6 +44,10 @@ test('money, invoice and certificate',async()=>{
  assert.match((await cert(b.id)).accreditation,/TETA.*123/);assert.equal((await cert(e.id)).accreditation,'');
  assert.equal((await call('admin/save',{...all.find(y=>y.id===e.id),total:'5000',status:'new'})).status,400);
  assert.equal((await call('document',{t:'z'.repeat(32)})).status,404)});
+test('dashboard prices reach the site and GearBot',async()=>{
+ const s=await(await app.fetch(new Request('http://x.test/api/index?r=site'))).json();assert.deepEqual(s,{whatsapp:'27821112222',prices:{tlb:[4500,4500]}});
+ assert.match((await talk(['tlb'])).replies[0],/The price is about R4,500|The price is R4,500/);assert.match((await talk(['person'])).replies[0],/082 111 2222/);
+ assert.equal((await call('admin/settings',{deposit:50,whatsapp:'0821112222','lo-tlb':'9','hi-tlb':'5'})).status,400)});
 test('WhatsApp stays off, then answers signed messages only',async()=>{
  assert.equal((await call('whatsapp',{})).status,404);
  Object.assign(process.env,{WA_TOKEN:'t',WA_PHONE_ID:'1',WA_VERIFY:'v',WA_APP_SECRET:'s'});assert.equal((await call('whatsapp',{})).status,403);

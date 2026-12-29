@@ -1,4 +1,4 @@
-import {q,mac,same,enc,dec,token,sha,hashPassword,checkPassword,allow,phoneOf,idOf,today,course,regulated,saveLead} from '../lib/core.mjs';
+import {q,mac,same,enc,dec,token,sha,hashPassword,checkPassword,allow,phoneOf,idOf,today,course,regulated,saveLead,localPhone,PHONE} from '../lib/core.mjs';
 import {begin,step,saved} from '../lib/bot.mjs';
 import {courses,prices} from '../machines.mjs';
 
@@ -19,14 +19,15 @@ const list=`select b.id,b.created_at,b.source,b.status,b.name,b.phone,b.town,b.e
  b.training_date::text,b.training_time,b.total,b.completed_on::text,b.notes,b.consent_at,b.invoice_no,b.invoice_token,b.cert_no,b.cert_token,
  coalesce((select sum(amount) from app.payments p where p.booking_id=b.id),0)::int paid from app.bookings b`;
 const one=async id=>(await q(list+' where b.id=$1',[+id||0]))[0]||fail(404,'That booking no longer exists.');
-const publicSettings=d=>({business:d.business||'HeavyGear Training',address:d.address||'',email:d.email||'',reg:d.reg||'',bank:d.bank||'',deposit:d.deposit??50,instructor:d.instructor||'',accreditation:d.accreditation||'',issuer:d.issuer||'',covers:d.covers||[]});
+const publicSettings=d=>({business:d.business||'HeavyGear Training',address:d.address||'',email:d.email||'',reg:d.reg||'',bank:d.bank||'',deposit:d.deposit??50,instructor:d.instructor||'',accreditation:d.accreditation||'',issuer:d.issuer||'',covers:d.covers||[],whatsapp:d.whatsapp||PHONE,prices:d.prices||{}});
+const site=async()=>{const s=publicSettings((await settings()).data);return{whatsapp:s.whatsapp,prices:s.prices}};
 
 // True when the accreditation in Settings is complete and names this machine.
 const covered=(s,id)=>!!(s.accreditation&&s.issuer&&s.covers.includes(id));
 
 const admin={
  async data(){const[bookings,payments,s]=await Promise.all([q(list+' order by b.id desc'),q('select id,booking_id,amount,paid_on::text,method from app.payments order by paid_on desc,id desc'),settings()]);
-  return{bookings,payments,settings:publicSettings(s.data),today:today(),courses:courses.map(c=>({id:c.id,n:c.n,regulated:regulated(c.id),from:prices[c.id]?.[0]}))}},
+  return{bookings,payments,settings:publicSettings(s.data),today:today(),courses:courses.map(c=>({id:c.id,n:c.n,regulated:regulated(c.id),guess:prices[c.id]?.slice(0,2)}))}},
  async save(b){
   const name=str(b.name,120)||fail(400,'Add the customer’s name.'),phone=phoneOf(b.phone)||fail(400,'Check the phone number.');
   if(b.course_id&&!course(b.course_id))fail(400,'Choose a machine from the list.');
@@ -55,7 +56,9 @@ const admin={
  async idnumber(b){const[x]=await q('select id_enc from app.bookings where id=$1',[+b.id||0]);return{id_number:x?.id_enc?dec('id',x.id_enc):''}},
  async remove(b){await q('delete from app.bookings where id=$1',[+b.id||0]);return{}},
  async settings(b){const d=Number(b.deposit);if(!(d>=0&&d<=100))fail(400,'The deposit must be between 0 and 100 percent.');
-  await q('update app.settings set data=$1 where id=1',[{business:str(b.business,120),address:str(b.address,300),email:str(b.email,120),reg:str(b.reg,60),bank:str(b.bank,500),deposit:d,instructor:str(b.instructor,120),accreditation:str(b.accreditation,80),issuer:['TETA','QCTO'].includes(b.issuer)?b.issuer:'',covers:(Array.isArray(b.covers)?b.covers:[]).filter(course)}]);return{}}};
+  const whatsapp=phoneOf(b.whatsapp)||fail(400,'Check your WhatsApp number.'),own={};
+  for(const c of courses){const lo=str(b['lo-'+c.id]),hi=str(b['hi-'+c.id]);if(!lo&&!hi)continue;const p=[cents(lo||hi)/100,cents(hi||lo)/100].map(Math.round);if(!p[0]||p[1]<p[0])fail(400,`Check the ${c.n} price. The highest can’t be less than the lowest.`);own[c.id]=p}
+  await q('update app.settings set data=$1 where id=1',[{business:str(b.business,120),address:str(b.address,300),email:str(b.email,120),reg:str(b.reg,60),bank:str(b.bank,500),deposit:d,instructor:str(b.instructor,120),accreditation:str(b.accreditation,80),issuer:['TETA','QCTO'].includes(b.issuer)?b.issuer:'',covers:(Array.isArray(b.covers)?b.covers:[]).filter(course),whatsapp,prices:own}]);return{}}};
 
 const show=async t=>{
  t=str(t,60);if(t.length<30)return null;
@@ -63,7 +66,7 @@ const show=async t=>{
  if(!b)return null;
  const s=publicSettings((await settings()).data),c=course(b.course_id).n;
  if(b.cert_token===t)return{kind:'certificate',no:b.cert_no,name:b.name,course:c,date:b.cd,instructor:s.instructor,accreditation:covered(s,b.course_id)?`${s.issuer} accreditation number ${s.accreditation}`:''};
- return{kind:'invoice',no:b.invoice_no,date:b.idate,name:b.name,course:c,training:b.td,total:b.total,paid:b.paid,deposit:Math.round(b.total*s.deposit/100),percent:s.deposit,business:s.business,address:s.address,email:s.email,reg:s.reg,bank:s.bank}};
+ return{kind:'invoice',no:b.invoice_no,date:b.idate,name:b.name,course:c,training:b.td,total:b.total,paid:b.paid,deposit:Math.round(b.total*s.deposit/100),percent:s.deposit,business:s.business,address:s.address,email:s.email,reg:s.reg,bank:s.bank,phone:localPhone(s.whatsapp)}};
 
 // WhatsApp stays off until the four WA_ settings are filled in on Vercel.
 const whatsapp=async(r,url)=>{
@@ -75,7 +78,7 @@ const whatsapp=async(r,url)=>{
   const phone=String(m.from),id=mac('chat',phone);
   const[row]=await q(`select state from app.chats where id=$1 and updated_at>now()-interval '1 day'`,[id]);
   let s=row&&JSON.parse(dec('chat',row.state));if(s?.last===m.id)continue;
-  let out=s?step(s,m.text?.body||''):begin('whatsapp',phone);
+  let out=s?step(s,m.text?.body||'',await site()):begin('whatsapp',phone);
   if(out.save)out=saved(out.state,await saveLead({...out.state,source:'whatsapp'}));
   await q('insert into app.chats(id,state) values($1,$2) on conflict(id) do update set state=excluded.state,updated_at=now()',[id,enc('chat',JSON.stringify({...out.state,last:m.id}))]);
   const body=[...out.replies,out.options.map((o,i)=>`${i+1}. ${o}`).join('\n')].filter(Boolean).join('\n\n');
@@ -88,13 +91,15 @@ const route=async r=>{
  if(path==='whatsapp')return whatsapp(r,url);
  if(path==='tidy'){ // Runs daily: clears old chat state and keeps the free database awake.
   await q(`delete from app.chats where updated_at<now()-interval '2 days'`);await q('delete from app.throttle where resets<now()');return json({ok:true})}
+ if(path==='site')return json(await site(),200,{'cache-control':'public, max-age=60, s-maxage=60'});
  if(r.method!=='POST')fail(405,'Not allowed');
  if(!(r.headers.get('content-type')||'').startsWith('application/json'))fail(415,'Not allowed');
  const origin=r.headers.get('origin');if(origin&&new URL(origin).host!==(r.headers.get('x-forwarded-host')||r.headers.get('host')))fail(403,'Not allowed');
  const raw=await r.text();if(raw.length>20000)fail(413,'Too much text');
  let b;try{b=JSON.parse(raw)}catch{fail(400,'Not valid')}if(!b||typeof b!=='object')fail(400,'Not valid');
  if(path==='chat'){
-  let out;try{out=b.state?step(JSON.parse(dec('chat',b.state)),str(b.text,500)):begin()}catch{out=begin()}
+  let s;try{s=b.state&&JSON.parse(dec('chat',b.state))}catch{}
+  let out=s?step(s,str(b.text,500),await site()):begin();
   if(out.save){if(!await allow('lead',ip(r),10,60))fail(429,'Too many bookings from this connection. Please WhatsApp us instead.');
    const s=out.state,ref=await saveLead({...s,source:'gearbot'});out={...saved(s,ref),ref,course:course(s.course).n}}
   return json({state:enc('chat',JSON.stringify(out.state)),replies:out.replies,options:out.options,ref:out.ref,course:out.course,person:out.person})}

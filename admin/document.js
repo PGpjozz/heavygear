@@ -10,7 +10,7 @@ const invoice=d=>{
   el('div',{className:'head'},logo(),el('h1',{textContent:'INVOICE'})),
   el('div',{className:'meta'},el('p',{textContent:`Invoice #${d.no}`}),el('p',{textContent:`Date: ${D(d.date)}`})),
   el('div',{className:'who'},el('div',{},line('Customer',d.name),line('Course',d.course+' training'),line('Training date',D(d.training))),
-   el('div',{className:'from'},el('strong',{textContent:d.business}),...[d.address,d.email,'078 610 1360',d.reg&&'Reg. no. '+d.reg].filter(Boolean).map(t=>el('p',{textContent:t})))),
+   el('div',{className:'from'},el('strong',{textContent:d.business}),...[d.address,d.email,d.phone,d.reg&&'Reg. no. '+d.reg].filter(Boolean).map(t=>el('p',{textContent:t})))),
   el('table',{},el('thead',{},el('tr',{},...['Description','Total amount','Paid','Balance due'].map(t=>el('th',{textContent:t})))),el('tbody',{},el('tr',{},cell(d.course+' training course','Description'),cell(R(d.total),'Total amount'),cell(R(d.paid),'Paid'),cell(R(due),'Balance due')))),
   el('div',{className:'foot'},
    el('div',{className:'bank'},...(d.bank&&due?[el('h2',{textContent:'How to pay'}),el('p',{textContent:d.bank}),el('p',{textContent:`Use invoice ${d.no} as your reference.`})]:[])),
