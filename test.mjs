@@ -1,7 +1,7 @@
-// Needs an empty Postgres with db/schema.sql and db/002-dashboard.sql loaded: DATABASE_URL=... DATABASE_SSL=off npm test
+// Needs an empty Postgres with the files in db/ loaded, in order: DATABASE_URL=... DATABASE_SSL=off npm test
 import test from 'node:test';import assert from 'node:assert/strict';import {createHmac} from 'node:crypto';
 process.env.APP_SECRET??='test-secret-test-secret-test-secret-1234';
-const app=(await import('./api/index.mjs')).default;const {q,sha,idOf,phoneOf}=await import('./lib/core.mjs');
+const app=(await import('./api/index.mjs')).default;const {q,sha,idOf,phoneOf,addDays,holiday}=await import('./lib/core.mjs');
 let cookie='';
 const call=async(path,b,h={})=>{const r=await app.fetch(new Request('http://x.test/api/index?r='+path,{method:'POST',headers:{'content-type':'application/json',cookie,...h},body:JSON.stringify(b)}));return{status:r.status,cookie:r.headers.get('set-cookie')?.split(';')[0],...await r.json()}};
 const talk=async lines=>{let d=await call('chat',{});for(const text of lines)d=await call('chat',{state:d.state,text});return d};
@@ -74,4 +74,27 @@ test('to-do actions, history, alerts and the morning run',async()=>{
  assert.equal((await call('admin/device',{sub:{endpoint:'https://fcm.googleapis.com/fcm/send/x',keys}})).status,200);assert.equal((await call('admin/device',{off:'https://fcm.googleapis.com/fcm/send/x'})).status,200);assert.equal((await q('select * from app.devices')).length,0);
  assert.equal(Buffer.from(D.pushKey,'base64url').length,65);
  const tidy=h=>app.fetch(new Request('http://x.test/api/index?r=tidy',{headers:h}));assert.equal((await tidy({})).status,401);process.env.CRON_SECRET='c';assert.equal((await tidy({authorization:'Bearer c'})).status,200)});
+test('online booking holds places, and stops when a class is full',async()=>{await q('delete from app.throttle');
+ const S={business:'HeavyGear Training',deposit:50,whatsapp:'0821112222','lo-tlb':'4500',bank:'Test Bank 123',start:'09:00',notice:3,class_size:2,days:[1,2,3,4,5,6,0],holidays:true};await call('admin/settings',S);
+ const me={name:'Online Test',phone:'0820001111',town:'Tzaneen',course:'tlb',agree:true},c=(await call('slots',{course:'tlb'}));assert.equal(c.start,'09:00');assert.ok(c.dates.length>50);assert.equal(c.price,'R4,500');
+ const t0=(await call('admin/data',{})).today,d=c.dates[0].date;assert.equal(d,addDays(t0,3));assert.equal(c.dates[0].left,2);
+ for(const x of [{agree:false},{phone:'1'},{date:'junk'},{date:addDays(t0,1)},{date:''},{course:'x'},{id_number:'123'}])assert.ok((await call('book',{...me,date:d,...x})).status>=400);
+ const key='k'.repeat(36),a=await call('book',{...me,date:d,key,id_number:ID});assert.match(a.ref,/^HG/);assert.equal((await call('book',{...me,date:d,key})).ref,a.ref);
+ const both=await Promise.all([1,2,3].map(()=>call('book',{...me,date:d})));assert.deepEqual(both.map(x=>x.status).sort(),[200,409,409]);
+ assert.ok(!(await call('slots',{course:'tlb'})).dates.some(x=>x.date===d));assert.equal((await call('slots',{course:'excavator'})).dates[0].left,2);
+ let p=await call('booking',{t:a.token});assert.equal(p.status,'new');assert.equal(p.date,d);assert.equal(p.total,450000);assert.equal(p.bank,undefined);assert.ok(!JSON.stringify(p).includes(ID)&&!JSON.stringify(p).includes('27820001111'));
+ const id=+a.ref.slice(2)-1000;assert.equal((await call('admin/touch',{id,action:'confirmed'})).status,200);const row=(await call('admin/data',{})).bookings.find(b=>b.id===id);assert.equal(row.status,'confirmed');assert.ok(row.invoice_token);
+ const r=await app.fetch(new Request('http://x.test/api/index?r=booking',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({t:a.token})}));p=await r.json();assert.deepEqual([p.status,p.deposit,p.bank],['confirmed',225000,'Test Bank 123']);
+ const other=(await call('admin/data',{})).bookings.find(b=>b.training_date===d&&b.id!==id&&b.course_id==='tlb');await call('admin/touch',{id:other.id,action:'cancelled'});assert.equal((await call('slots',{course:'tlb'})).dates[0].left,1);
+ const e=addDays(t0,4);await call('admin/settings',{...S,off:[[d,e]]});assert.equal((await call('slots',{course:'tlb'})).dates[0].date,addDays(t0,5));assert.equal((await call('book',{...me,date:e})).status,409);
+ assert.equal((await call('admin/settings',{...S,off:[[e,d]]})).status,400);assert.equal((await call('booking',{t:'z'.repeat(64)})).status,404)});
+test('lifting machines take no dates online',async()=>{
+ const s=await call('slots',{course:'forklift'});assert.equal(s.waiting,true);assert.deepEqual(s.dates,[]);
+ const x=await call('book',{name:'Lift Test',phone:'0820001112',course:'forklift',date:'2030-01-01',agree:true}),b=(await call('admin/data',{})).bookings.find(b=>b.name==='Lift Test');assert.ok(x.token);assert.equal(b.training_date,null);assert.equal(b.preferred,'Waiting list');
+ await call('admin/save',{...b,training_date:'2030-01-01'});assert.match((await call('admin/touch',{id:b.id,action:'confirmed'})).error,/accreditation/)});
+test('GearBot offers real dates',async()=>{await q('delete from app.throttle');
+ const at=await talk(['excavator','yes','Date Test','0820001113','Giyani','later']);assert.match(at.replies[0],/have places/);assert.equal(at.options.length,7);
+ const say=text=>call('chat',{state:at.state,text});assert.match((await say(at.options[1])).replies[0],/Training date: /);assert.match((await say('2')).replies[0],/Training date: /);assert.match((await say('weekend please')).replies[0],/Preferred date: weekend/);
+ const done=await call('chat',{state:(await say(at.options[1])).state,text:'yes'});assert.match(done.replies[0],/holding your place/);assert.match(done.link,/^\/booking\.html#\w{64}$/)});
+test('public holidays',()=>{for(const d of ['2027-01-01','2027-03-22','2027-03-26','2027-03-29','2026-04-03','2026-08-10','2028-04-17'])assert.ok(holiday(d),d);for(const d of ['2027-01-04','2027-03-23','2027-04-02'])assert.ok(!holiday(d),d)});
 test('sign-in tries are limited',async()=>{let s;for(let i=0;i<12;i++)s=await call('login',{password:'no'});assert.equal(s.status,429)});

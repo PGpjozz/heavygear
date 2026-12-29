@@ -8,6 +8,7 @@ The HeavyGear Training website, with the GearBot booking chat, invoices, certifi
 - `photos/`: one photo per machine. Credits and licences are in `photos.mjs` and on the Photo credits page. Update the credit when you replace a photo.
 
 - `gearbot.js`: the chat window. `lib/bot.mjs` holds its script, which also serves WhatsApp once the four `WA_` settings exist.
+- `book.js`: the booking page and the customer's own booking page. Open dates come from the training days, class size and closed dates in Settings (`trainingDays` in `lib/plain.mjs`), minus bookings already made.
 - `admin/`: the dashboard, and the invoice and certificate page.
 - `api/index.mjs`, `lib/core.mjs`: the server. `db/`: the database, in the order the files run. `lib/alerts.mjs` and `admin/sw.js`: phone alerts. Vercel runs `/api/tidy` every morning, which needs `CRON_SECRET`.
 

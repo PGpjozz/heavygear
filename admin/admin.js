@@ -4,7 +4,7 @@ let D,filter='open',find='',month,picked,view='',seen=0;
 const R=c=>'R '+(c/100).toLocaleString('en-US',{minimumFractionDigits:c%100?2:0});
 const day=s=>s?new Date(s.length===10?s+'T00:00':s).toLocaleDateString('en-ZA',{day:'numeric',month:'short',year:'numeric'}):'';
 const names={new:'New lead',contacted:'Contacted',confirmed:'Confirmed',completed:'Completed',cancelled:'Cancelled'};
-const from={gearbot:'GearBot',form:'Website form',whatsapp:'WhatsApp bot',manual:'Added by you'};
+const from={gearbot:'GearBot',form:'Website form',online:'Booking page',whatsapp:'WhatsApp bot',manual:'Added by you'};
 const course=id=>D.courses.find(c=>c.id===id),cn=b=>course(b.course_id)?.n||'No machine yet';
 const say=(t,bad)=>{const x=$('#toast');x.textContent=t;x.className=bad?'bad':'';x.hidden=false;clearTimeout(say.t);say.t=setTimeout(()=>x.hidden=true,bad?8000:3500)};
 const api=async(path,b={})=>{let r,d;try{r=await fetch('/api/'+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});d=await r.json()}catch{throw Error('We can’t connect right now. Check your internet and try again.')}
@@ -31,11 +31,16 @@ const due=b=>Math.max(0,(b.total||0)-b.paid),first=b=>b.name.split(' ')[0],ref=b
 const shut=id=>!!course(id)?.regulated&&!(D.settings.accreditation&&D.settings.issuer&&D.settings.covers.includes(id));
 const waiting=b=>['new','contacted'].includes(b.status)&&shut(b.course_id);
 const link=t=>`${location.origin}/document.html#${t}`;
+const page=b=>`${location.origin}/booking.html#${b.book_token}`;
+const asked=b=>['new','contacted'].includes(b.status)&&!!b.training_date&&!!b.course_id&&!shut(b.course_id);
+const holds=b=>['confirmed','completed'].includes(b.status)||asked(b)&&b.training_date>=D.today;
 const plural=(n,one,many=one+'s')=>`${n} ${n===1?one:many}`;
 const deposit=b=>Math.max(0,Math.round((b.total||0)*D.settings.deposit/100)-b.paid);
 const lower=b=>['tlb','lhd-scoop'].includes(b.course_id)?cn(b):cn(b).toLowerCase(),training=b=>b.course_id?lower(b)+' training':'training';
 const inv=b=>b.invoice_token?` Your invoice: ${link(b.invoice_token)}`:'';
 const texts={
+ confirm:['Booking confirmed',b=>`Hi ${first(b)}, your place is confirmed: ${training(b)} on ${day(b.training_date)}${b.training_time?` at ${b.training_time}`:''}.${D.settings.address?` Address: ${D.settings.address}.`:''}${b.total!=null?` The price is ${R(b.total)}.${deposit(b)>0?` Please pay the deposit of ${R(deposit(b))} to keep your place.`:''}`:''} See your booking: ${page(b)}`],
+ redate:['Suggest another date',b=>`Hi ${first(b)}, thank you for booking ${training(b)}. We can’t train on ${day(b.training_date)}. Which other day would suit you?`],
  hello:['First message',b=>`Hi ${first(b)}, this is HeavyGear. Thank you for asking about ${training(b)}. When would you like to start?`],
  follow:['Follow up',b=>`Hi ${first(b)}, this is HeavyGear. Are you still interested in ${training(b)}? I can answer any questions and help you choose a date.`],
  open:['Bookings are open',b=>`Hi ${first(b)}, good news from HeavyGear! Bookings for ${training(b)} are now open. When would you like to start?`],
@@ -43,17 +48,22 @@ const texts={
  remind:['Training reminder',b=>`Hi ${first(b)}, a reminder that your ${training(b)} is ${short(b.training_date)}${b.training_time?` at ${b.training_time}`:''}.${D.settings.address?` Address: ${D.settings.address}.`:''} Please bring your ID.`],
  balance:['Ask for the balance',b=>`Hi ${first(b)}, your balance for ${training(b)} is ${R(due(b))}. Please pay when you can.${inv(b)}`],
  done:['Send the certificate',b=>`Congratulations ${first(b)}! Here is your HeavyGear certificate: ${link(b.cert_token)}`]};
-const fits=b=>Object.keys(texts).filter(k=>({hello:b.status==='new'&&!waiting(b),follow:b.status==='contacted'&&!waiting(b),open:b.preferred==='Waiting list'&&['new','contacted'].includes(b.status)&&!shut(b.course_id),deposit:['contacted','confirmed'].includes(b.status)&&deposit(b)>0,remind:b.status==='confirmed'&&b.training_date>=D.today,balance:['confirmed','completed'].includes(b.status)&&due(b)>0&&b.paid>0,done:!!b.cert_token})[k]);
+const fits=b=>Object.keys(texts).filter(k=>({confirm:b.status==='confirmed'&&b.training_date>=D.today,redate:asked(b),hello:b.status==='new'&&!waiting(b)&&!asked(b),follow:b.status==='contacted'&&!waiting(b),open:b.preferred==='Waiting list'&&['new','contacted'].includes(b.status)&&!shut(b.course_id),deposit:['contacted','confirmed'].includes(b.status)&&deposit(b)>0,remind:b.status==='confirmed'&&b.training_date>=D.today,balance:['confirmed','completed'].includes(b.status)&&due(b)>0&&b.paid>0,done:!!b.cert_token})[k]);
 const wa=(b,k,label='WhatsApp',c='')=>el('a',{className:'btn '+c,href:`https://wa.me/${b.phone}${k?'?text='+encodeURIComponent(texts[k][1](b)):''}`,target:'_blank',rel:'noopener',textContent:label});
 const touch=(b,action,label,c='alt')=>btn(label,async()=>{await api('admin/touch',{id:b.id,action});await load();render();say('Done')},c);
 
+// Confirms the booking and opens WhatsApp with the message in one tap. A link, because browsers block windows opened after a wait.
+const yes=(b,c='')=>{if(b.total==null)return btn('Set the price',()=>{go('#b'+b.id);setTimeout(()=>$('[name=total]')?.focus(),50)},c);
+ const a=wa(b,'confirm','Confirm and message',c);a.onclick=()=>act(a,async()=>{await api('admin/touch',{id:b.id,action:'confirmed'});await load();render(true);say('Booking confirmed')});return a};
 function tasks(){
  const T=D.today,L=[],add=(rank,b,title,note,...acts)=>L.push({rank,b,title,note,acts}),fresh=(b,days)=>!b.reminded_on||b.reminded_on<=date(T,-days);
  for(const b of D.bookings){const c=cn(b);
   if(b.status==='confirmed'&&b.training_date===T)add(0,b,`${b.name} trains today`,`${c}${b.training_time?' at '+b.training_time:''}`,touch(b,'completed','Mark as completed',''));
   else if(b.status==='confirmed'&&b.training_date<T)add(1,b,`Did ${b.name} finish training?`,`${c}, ${day(b.training_date)}`,touch(b,'completed','Yes, completed',''),btn('Change the date',()=>go('#b'+b.id),'alt'));
   else if(b.status==='confirmed'&&b.training_date===date(T,1)&&fresh(b,1))add(3,b,`Remind ${b.name} about tomorrow`,`${c}${b.training_time?' at '+b.training_time:''}`,wa(b,'remind'),touch(b,'reminded','Sent'));
-  if(!waiting(b)&&['new','contacted'].includes(b.status)){
+  if(asked(b)&&b.training_date<T)add(1,b,`Find a new date for ${b.name}`,`${c}. They asked for ${day(b.training_date)}`,wa(b,'redate'),btn('Change the date',()=>go('#b'+b.id),'alt'),touch(b,'cancelled','Cancel'));
+  else if(asked(b)&&(b.status==='new'||!b.follow_up||b.follow_up<=T))add(1,b,`Confirm ${b.name} for ${short(b.training_date)}`,`${c}${b.total!=null?', '+R(b.total):', no price yet'}`,yes(b),wa(b,'redate','Another date','alt'));
+  else if(!asked(b)&&!waiting(b)&&['new','contacted'].includes(b.status)){
    if(b.preferred==='Waiting list'&&(b.status==='new'||!b.follow_up||b.follow_up<=T))add(2,b,`Tell ${b.name} that ${c} is open`,'On the waiting list',wa(b,'open'),touch(b,'contacted','Sent'));
    else if(b.status==='new')add(2,b,`Contact ${b.name}`,`${c}${b.preferred?', '+b.preferred.toLowerCase():''}, came in ${day(b.created_at)}`,wa(b,'hello'),touch(b,'contacted','Contacted'));
    else if(b.follow_up&&b.follow_up<=T)add(4,b,`Follow up with ${b.name}`,c,wa(b,'follow'),touch(b,'later','In 3 days'),touch(b,'cancelled','Not interested'))}
@@ -68,18 +78,18 @@ const title=(t,...k)=>el('div',{className:'tools'},el('h1',{textContent:t}),...k
 const row=b=>el('button',{type:'button',className:'row',onclick:()=>go('#b'+b.id)},el('span',{className:'grow'},el('strong',{textContent:b.name}),el('small',{textContent:`${ref(b)}, ${cn(b)}${b.town?', '+b.town:''}`})),
  el('span',{className:'money'},b.total!=null?R(b.total):'',b.total!=null&&el('small',{textContent:due(b)?`${R(due(b))} due`:'Paid in full'})),waiting(b)?badge('Waiting','waiting'):badge(names[b.status],b.status));
 const tile=(t,v,c,h)=>el('a',{className:'tile '+c,href:h},el('span',{textContent:t}),el('strong',{textContent:v}));
-const classes=()=>{const m=new Map();for(const b of D.bookings)if(['confirmed','completed'].includes(b.status)&&b.training_date){const k=b.training_date+b.course_id;(m.get(k)||m.set(k,{date:b.training_date,id:b.course_id,list:[]}).get(k)).list.push(b)}return[...m.values()].sort((a,b)=>a.date.localeCompare(b.date))};
+const classes=()=>{const m=new Map();for(const b of D.bookings)if(holds(b)&&b.training_date){const k=b.training_date+b.course_id;(m.get(k)||m.set(k,{date:b.training_date,id:b.course_id,list:[]}).get(k)).list.push(b)}return[...m.values()].sort((a,b)=>a.date.localeCompare(b.date))};
 const klass=(c,when)=>{const n=c.list.length,max=D.settings.class_size;return el('section',{className:'klass'},el('div',{className:'split'},el('strong',{textContent:`${course(c.id)?.n||'No machine'}${when?', '+short(c.date):''}`}),n>max?badge(`${n} booked, ${max} places`,'new'):n===max?badge('Full','completed'):badge(`${n} of ${max} places`,'')),
-  c.list.slice().sort((a,b)=>a.training_time.localeCompare(b.training_time)).map(b=>el('button',{type:'button',className:'row',onclick:()=>go('#b'+b.id)},el('span',{className:'grow'},el('strong',{textContent:b.name}),el('small',{textContent:b.training_time||'No time set'})),b.status==='completed'?badge('Completed','completed'):due(b)?el('span',{className:'money',textContent:R(due(b))+' due'}):badge('Paid','completed'))))};
+  c.list.slice().sort((a,b)=>a.training_time.localeCompare(b.training_time)).map(b=>el('button',{type:'button',className:'row',onclick:()=>go('#b'+b.id)},el('span',{className:'grow'},el('strong',{textContent:b.name}),el('small',{textContent:b.training_time||'No time set'})),b.status==='completed'?badge('Completed','completed'):asked(b)?badge('To confirm','new'):due(b)?el('span',{className:'money',textContent:R(due(b))+' due'}):badge('Paid','completed'))))};
 
 const views={
  today(){
-  const B=D.bookings,T=tasks(),next=classes().filter(c=>c.date>=D.today&&c.list.some(b=>b.status==='confirmed')).slice(0,4),pays=D.payments.slice(0,5).map(p=>({p,b:B.find(b=>b.id===p.booking_id)})).filter(x=>x.b);
+  const B=D.bookings,T=tasks(),next=classes().filter(c=>c.date>=D.today&&c.list.some(b=>b.status!=='completed')).slice(0,4),pays=D.payments.slice(0,5).map(p=>({p,b:B.find(b=>b.id===p.booking_id)})).filter(x=>x.b);
   const list=el('div',{}),draw=n=>list.replaceChildren(...T.slice(0,n).map(t=>el('div',{className:'task'},el('button',{type:'button',className:'what',onclick:()=>go('#b'+t.b.id)},el('strong',{textContent:t.title}),el('small',{textContent:t.note})),el('div',{className:'actions'},t.acts))),...T.length>n?[btn(`Show all ${T.length}`,()=>draw(T.length),'alt')]:[]);
   if(T.length)draw(8);else list.append(empty(B.length?'Nothing to do right now. Well done!':'New bookings from GearBot and the website form appear here, with a message ready to send.'));
   return[alertsCard(true),setupCard(),el('div',{className:'tiles'},tile('New leads',B.filter(b=>b.status==='new'&&!waiting(b)).length,'t1','#bookings-new'),tile('Bookings confirmed',B.filter(b=>b.status==='confirmed').length,'t2','#bookings-confirmed'),tile('Payments received',R(D.payments.reduce((a,p)=>a+p.amount,0)),'t3','#money'),tile('Balance due',R(owing().reduce((a,b)=>a+due(b),0)),'t3','#money')),
    el('section',{className:'panel'},el('div',{className:'tools'},el('h2',{textContent:'To do today'}),btn('Add booking',()=>go('#new'))),list),
-   el('div',{className:'pair'},el('section',{className:'panel'},el('h2',{textContent:'Upcoming classes'}),next.length?next.map(c=>klass(c,true)):empty('No confirmed training dates.')),
+   el('div',{className:'pair'},el('section',{className:'panel'},el('h2',{textContent:'Upcoming classes'}),next.length?next.map(c=>klass(c,true)):empty('No training dates yet.')),
     el('section',{className:'panel'},el('h2',{textContent:'Recent payments'}),pays.length?pays.map(({p,b})=>el('button',{type:'button',className:'row',onclick:()=>go('#b'+b.id)},el('span',{className:'grow'},el('strong',{textContent:b.name}),el('small',{textContent:day(p.paid_on)})),el('span',{className:'money',textContent:R(p.amount)}),due(b)?badge('Part paid','confirmed'):badge('Paid','completed'))):empty('No payments recorded.')))]},
 
  bookings(){
@@ -116,7 +126,7 @@ const views={
 
  more(){
   const w=D.bookings.filter(waiting).length,to=(t,s,h)=>el('a',{className:'row',href:h},el('span',{className:'grow'},el('strong',{textContent:t}),el('small',{textContent:s})));
-  return[title('More'),alertsCard(),el('section',{className:'panel'},to('Waiting list',w?`${plural(w,'person','people')} waiting for a course to open`:'Nobody is waiting yet','#waiting'),to('Settings','Prices, bank details, instructor, class size and accreditation','#settings'),
+  return[title('More'),alertsCard(),el('section',{className:'panel'},to('Waiting list',w?`${plural(w,'person','people')} waiting for a course to open`:'Nobody is waiting yet','#waiting'),to('Settings','Prices, training days, bank details, instructor and accreditation','#settings'),
    el('a',{className:'row',href:'/',target:'_blank'},el('span',{className:'grow'},el('strong',{textContent:'See your website'}),el('small',{textContent:location.host})))),
    el('section',{className:'panel'},el('h2',{textContent:'Download your records'}),el('p',{textContent:'These open in Excel or Google Sheets. ID numbers are left out. Keep the files private, because they hold customers’ details.'}),el('div',{className:'actions'},btn('Bookings',()=>csv('bookings',[['Reference','Received','Name','WhatsApp','Town','Machine','Status','Came from','Training date','Price','Paid','Balance','Invoice','Certificate'],...D.bookings.map(b=>[ref(b),b.created_at.slice(0,10),b.name,b.phone,b.town,cn(b),waiting(b)?'Waiting list':names[b.status],from[b.source],b.training_date,b.total==null?'':b.total/100,b.paid/100,due(b)/100,b.invoice_no,b.cert_no])])),
      btn('Payments',()=>csv('payments',[['Date','Reference','Name','Machine','Amount','How','Invoice'],...D.payments.map(p=>{const b=D.bookings.find(b=>b.id===p.booking_id);return[p.paid_on,ref(b),b.name,cn(b),p.amount/100,p.method,b.invoice_no]})])))),
@@ -127,7 +137,7 @@ const owing=()=>D.bookings.filter(b=>['confirmed','completed'].includes(b.status
 // A cell that starts like a formula gets a quote mark, so a spreadsheet can't run it.
 const csv=(name,rows)=>{const text='\ufeff'+rows.map(r=>r.map(v=>{let s=String(v??'');if(/^[=+\-@\t]/.test(s))s="'"+s;return /[",\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s}).join(',')).join('\r\n'),a=el('a',{href:URL.createObjectURL(new Blob([text],{type:'text/csv'})),download:`heavygear-${name}-${D.today}.csv`});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9e3)};
 
-function setupCard(){const s=D.settings,L=[[!s.bank,'bank details'],[!s.address,'address'],[!s.instructor,'instructor’s name'],[!Object.keys(s.prices).length,'real prices']].filter(x=>x[0]).map(x=>x[1]);
+function setupCard(){const s=D.settings,L=[[!s.bank,'bank details'],[!s.address,'address'],[!s.instructor,'instructor’s name'],[!Object.keys(s.prices).length,'real prices'],[!s.days_set,'training days']].filter(x=>x[0]).map(x=>x[1]);
  return L.length>0&&el('section',{className:'panel tip'},el('div',{className:'grow'},el('strong',{textContent:'Finish setting up'}),el('small',{textContent:`Still to add: ${L.join(', ')}.`})),btn('Open Settings',()=>go('#settings'),'alt'))}
 
 // ---- Phone alerts ----
@@ -147,17 +157,19 @@ function alertsCard(small){
   try{await api('admin/device',{sub:s.toJSON()})}catch(e){await s.unsubscribe();throw e}
   sub=s;render(true);await api('admin/test');say('Alerts are on')}),small&&btn('Not now',()=>{localStorage.noAlerts=1;render(true)},'alt'))}
 
-function settings(){const s=D.settings,price=c=>{const p=s.prices[c.id]||[],g=c.guess||[],i=(k,v,h)=>{const e=el('input',{name:`${k}-${c.id}`,value:v??'',placeholder:h?`Estimate ${h}`:'',inputMode:'decimal'});e.setAttribute('aria-label',`${c.n}, ${k==='lo'?'lowest':'highest'} price`);return e};return el('div',{className:'price'},el('span',{textContent:c.n}),i('lo',p[0],g[0]),i('hi',p[1],g[1]))},
+function settings(){const s=D.settings,off=s.off.map(x=>[...x]),offList=el('div',{}),offA=el('input',{type:'date',min:D.today}),offB=el('input',{type:'date',min:D.today}),drawOff=()=>offList.replaceChildren(...off.length?off.map((x,i)=>el('div',{className:'row'},el('span',{className:'grow',textContent:x[0]===x[1]?day(x[0]):`${day(x[0])} to ${day(x[1])}`}),btn('Remove',()=>{off.splice(i,1);drawOff();say('Now press Save settings')},'alt'))):[empty('No closed dates.')]),price=c=>{const p=s.prices[c.id]||[],g=c.guess||[],i=(k,v,h)=>{const e=el('input',{name:`${k}-${c.id}`,value:v??'',placeholder:h?`Estimate ${h}`:'',inputMode:'decimal'});e.setAttribute('aria-label',`${c.n}, ${k==='lo'?'lowest':'highest'} price`);return e};return el('div',{className:'price'},el('span',{textContent:c.n}),i('lo',p[0],g[0]),i('hi',p[1],g[1]))},
  f=el('form',{className:'panel grid'},el('h2',{className:'wide',textContent:'On your invoices'}),field('Business name','business',s.business),field('Company registration number','reg',s.reg),field('Address','address',s.address),field('Email','email',s.email,{type:'email'}),
   field('Bank details','bank',s.bank,{area:4,wide:true,hint:'Bank, account name, account number and branch code.'}),field('Deposit (%)','deposit',s.deposit,{type:'number',set:{min:0,max:100}}),
-  field('Places in a class','class_size',s.class_size,{type:'number',set:{min:1,max:500},hint:'The calendar warns you when a class is full.'}),
+  el('h2',{className:'wide',textContent:'Online booking'}),el('fieldset',{className:'wide'},el('legend',{textContent:'Days you train'}),el('p',{textContent:'Customers can book the next 60 days on the days you tick.'}),el('div',{className:'ticks'},[['Monday',1],['Tuesday',2],['Wednesday',3],['Thursday',4],['Friday',5],['Saturday',6],['Sunday',0]].map(([t,v])=>el('label',{},el('input',{type:'checkbox',name:'days',value:v,checked:s.days.includes(v)}),t)),el('label',{},el('input',{type:'checkbox',name:'holidays',value:1,checked:s.holidays}),'Public holidays too'))),
+  field('Training starts at','start',s.start,{type:'time',set:{required:true}}),field('Places in a class','class_size',s.class_size,{type:'number',set:{min:1,max:500},hint:'For each course on each day. Booking stops when a class is full.'}),field('Days’ notice you need','notice',s.notice,{type:'number',set:{min:1,max:30},hint:'2 means the first open date is the day after tomorrow.'}),
+  el('fieldset',{className:'wide'},el('legend',{textContent:'Dates you are closed'}),el('p',{textContent:'Nobody can book these dates online. Bookings already made stay as they are.'}),offList,el('div',{className:'actions'},el('label',{},'From',offA),el('label',{},'To',offB),btn('Add these dates',()=>{const a=offA.value,z=offB.value||a;if(!a||z<a)throw Error('Choose a first date, and a last date that is not before it.');off.push([a,z]);offA.value=offB.value='';drawOff();say('Now press Save settings')},'alt'))),
   el('h2',{className:'wide',textContent:'On your website'}),field('WhatsApp number','whatsapp','+'+s.whatsapp,{type:'tel',set:{required:true}}),
   el('fieldset',{className:'wide'},el('legend',{textContent:'Course prices (R)'}),el('p',{textContent:'Enter your lowest and highest price. For one fixed price, fill in the first box only. Leave both empty to show our estimate.'}),el('div',{className:'prices'},D.courses.map(price))),
   el('h2',{className:'wide',textContent:'On your certificates'}),field('Instructor’s name','instructor',s.instructor),el('h2',{className:'wide',textContent:'Accreditation'}),field('Accreditation number','accreditation',s.accreditation),field('Issued by','issuer',s.issuer,{options:[['','Choose'],['TETA','TETA'],['QCTO','QCTO']]}),
   el('fieldset',{className:'wide'},el('legend',{textContent:'Machines named on your accreditation letter'}),el('p',{textContent:'Tick a machine only if the letter names it. These machines show “Opening soon” with a waiting list until you do. Ticking them opens bookings, invoices and certificates.'}),el('div',{className:'ticks'},D.courses.filter(c=>c.regulated).map(c=>el('label',{},el('input',{type:'checkbox',name:'covers',value:c.id,checked:s.covers.includes(c.id)}),c.n)))),
   el('div',{className:'actions wide'},el('button',{className:'btn',textContent:'Save settings'})));
- f.onsubmit=e=>{e.preventDefault();act(f.querySelector('.actions .btn'),async()=>{await api('admin/settings',{...values(f),covers:new FormData(f).getAll('covers')});await load();say('Settings saved')})};
- return[el('div',{className:'tools'},btn('Back',()=>go('#more'),'alt'),el('h1',{textContent:'Settings'})),f]}
+ f.onsubmit=e=>{e.preventDefault();act(f.querySelector('.actions .btn'),async()=>{await api('admin/settings',{...values(f),covers:new FormData(f).getAll('covers'),days:new FormData(f).getAll('days'),off});await load();say('Settings saved')})};
+ drawOff();return[el('div',{className:'tools'},btn('Back',()=>go('#more'),'alt'),el('h1',{textContent:'Settings'})),f]}
 
 // ---- One booking ----
 function edit(b){
@@ -169,7 +181,7 @@ function edit(b){
   field('Training date','training_date',b.training_date,{type:'date',hint:' '}),field('Start time','training_time',b.training_time,{type:'time'}),field('Training completed on','completed_on',b.completed_on,{type:'date',set:{max:D.today}}),
   field('Follow up on','follow_up',b.follow_up,{type:'date',hint:'Puts them on your to-do list that day.'}),field(b.has_id?'Replace ID or passport number':'ID or passport number','id_number','',{hint:b.has_id?'One is saved. Leave this empty to keep it.':'',set:{autocomplete:'off'}}),field('Private notes','notes',b.notes,{area:3,wide:true}),
   el('div',{className:'actions wide'},el('button',{className:'btn',textContent:b.id?'Save changes':'Save booking'})));
- const places=()=>{const v=values(f),h=f.elements.training_date.parentNode.querySelector('small'),n=D.bookings.filter(x=>x.id!==b.id&&['confirmed','completed'].includes(x.status)&&x.training_date===v.training_date&&x.course_id===v.course_id).length;h.textContent=!v.training_date||!v.course_id?'':n>=D.settings.class_size?`This class is full: ${n} already booked.`:n?`${plural(n,'other person','other people')} booked that day.`:'Nobody else is booked that day.'};
+ const places=()=>{const v=values(f),h=f.elements.training_date.parentNode.querySelector('small'),n=D.bookings.filter(x=>x.id!==b.id&&holds(x)&&x.training_date===v.training_date&&x.course_id===v.course_id).length;h.textContent=!v.training_date||!v.course_id?'':n>=D.settings.class_size?`This class is full: ${n} already booked.`:n?`${plural(n,'other person','other people')} booked that day.`:'Nobody else is booked that day.'};
  f.addEventListener('change',places);places();
  const priceHint=()=>{const c=f.elements.course_id.value,p=D.settings.prices[c]||course(c)?.guess;f.elements.total.placeholder=p?(D.settings.prices[c]?'Your price ':'Estimate ')+p[0]:''};f.elements.course_id.addEventListener('change',priceHint);priceHint();
  f.onsubmit=e=>{e.preventDefault();act(f.querySelector('.actions .btn'),async()=>{const r=await api('admin/save',{...values(f),id:b.id});await again(r.id);say('Saved')})};
@@ -185,8 +197,8 @@ function edit(b){
  const doc=(t,no,tok,name,k,make,why)=>el('section',{className:'panel'},el('h2',{textContent:t}),tok?[el('p',{textContent:`${t} no. ${no}`}),el('div',{className:'actions'},el('a',{className:'btn',href:link(tok),target:'_blank',textContent:'Open'}),k)]:[el('p',{textContent:why}),btn(make,async()=>{await api('admin/'+name,{id:b.id});await again()})]);
  const sendInv=el('a',{className:'btn alt',href:`https://wa.me/${b.phone}?text=${encodeURIComponent(`Hi ${first(b)}, here is your HeavyGear invoice: ${b.invoice_token?link(b.invoice_token):''}`)}`,target:'_blank',rel:'noopener',textContent:'Send on WhatsApp'});
  return[title(`${b.name}, ${ref(b)}`,btn('Back',()=>history.length>1?history.back():go('#bookings'),'alt')),
-  el('section',{className:'panel'},el('div',{className:'split'},el('h2',{textContent:'Send a WhatsApp message'}),waiting(b)?badge('Waiting','waiting'):badge(names[b.status],b.status)),el('div',{className:'actions'},ks.map((k,i)=>wa(b,k,texts[k][0],i?'alt':'')),wa(b,'','Open chat','alt'),b.status==='new'&&touch(b,'contacted','Mark as contacted'))),
-  el('section',{className:'panel'},el('dl',{},info.map(([a,v])=>el('div',{},el('dt',{textContent:a}),el('dd',{textContent:v})))),show),f,
+  el('section',{className:'panel'},el('div',{className:'split'},el('h2',{textContent:'Send a WhatsApp message'}),waiting(b)?badge('Waiting','waiting'):badge(names[b.status],b.status)),el('div',{className:'actions'},asked(b)&&b.training_date>=D.today&&yes(b),ks.map((k,i)=>wa(b,k,texts[k][0],i||asked(b)?'alt':'')),wa(b,'','Open chat','alt'),b.status==='new'&&touch(b,'contacted','Mark as contacted'))),
+  el('section',{className:'panel'},el('dl',{},info.map(([a,v])=>el('div',{},el('dt',{textContent:a}),el('dd',{textContent:v})))),el('div',{className:'actions'},b.book_token&&el('a',{className:'btn alt',href:page(b),target:'_blank',textContent:'See the customer’s page'}),show)),f,
   el('div',{className:'pair'},pay,el('div',{},doc('Invoice',b.invoice_no,b.invoice_token,'invoice',sendInv,'Create invoice','Save the course and price first. The invoice shows payments as you record them.'),
    doc('Certificate',b.cert_no,b.cert_token,'certificate',b.cert_token&&wa(b,'done','Send on WhatsApp','alt'),'Create certificate',shut(b.course_id)?'This course opens once your accreditation covers it. Fill in the accreditation part of Settings first.':'Available once the training is marked as completed.'))),
   el('div',{className:'pair'},el('section',{className:'panel'},el('div',{className:'tools'},el('h2',{textContent:'Other courses'}),btn('Book another',()=>go('#again-'+b.id),'alt')),others.length?others.map(row):empty('This is their only booking.')),el('section',{className:'panel'},el('h2',{textContent:'History'}),past)),

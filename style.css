@@ -80,3 +80,11 @@ footer{background:#14181a;color:#eef1f3;padding-block:38px}footer .in{display:gr
 .steel h1+h2{margin-top:20px}.steel .in>p+h2{font-size:28px;margin-top:26px}
 .card .cost b{margin:0;color:inherit;text-decoration:none}.big b{font-weight:inherit}
 .card .soon{align-self:flex-start;margin:0 0 8px;padding:2px 10px;border-radius:4px;background:#333c48;color:#fff;font-size:15px;font-weight:600}
+.dates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}.date{position:relative;display:block}.date input{position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;opacity:0;cursor:pointer}
+.date span{display:grid;align-content:center;justify-items:center;min-height:58px;padding:6px;border:2px solid #5d666c;border-radius:6px;background:#fff;text-align:center}.date b{font-weight:600}.date small{font-size:14px;color:#7a3b00}
+.date input:checked+span{border-color:#7d2f04;background:#ffdcc7;box-shadow:inset 0 0 0 1px #7d2f04}.date input:focus-visible+span{outline:3px solid #0b6fb0;outline-offset:2px}.date:hover span{background:#fff3ec}
+fieldset{margin:0;padding:0;border:0}legend{padding:0;margin-bottom:5px;font-weight:600}fieldset p{font-weight:400;margin-bottom:12px}.bad{margin:0;padding:12px 14px;border-left:5px solid #b3261e;background:#fff;font-weight:600}#b-price{margin:0;font:700 26px/1.2 "Barlow Condensed","Arial Narrow",sans-serif}#b-price:empty{display:none}
+.one{max-width:760px}.mine{margin:0 0 22px}.mine div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:12px;padding:10px 0;border-top:1px solid #98a1a7}.mine dt{color:var(--soft)}.mine dd{margin:0;font-weight:600}.pay{margin-bottom:22px;padding:18px 20px;border-radius:6px;background:#fff}.pay h2{font-size:28px}.pay p:last-child{margin:0}.bank{white-space:pre-line;font-weight:600}.one .row+p{margin:18px 0 0}
+@media(max-width:480px){.dates{grid-template-columns:repeat(2,minmax(0,1fr))}.mine div{grid-template-columns:120px minmax(0,1fr)}}
+.plate.top{align-self:start}.plate form>h1{margin:0}
+@media(max-width:480px){nav[aria-label=Main]{width:100%;gap:0;justify-content:space-between}nav[aria-label=Main] a{font-size:16px}}

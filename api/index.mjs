@@ -1,4 +1,4 @@
-import {q,mac,same,enc,dec,token,sha,hashPassword,checkPassword,allow,phoneOf,idOf,today,course,regulated,saveLead,localPhone,PHONE,addDays} from '../lib/core.mjs';
+import {q,mac,same,enc,dec,token,sha,hashPassword,checkPassword,allow,phoneOf,idOf,today,course,regulated,saveLead,localPhone,PHONE,addDays,dateText,trainingDays,priceText} from '../lib/core.mjs';
 import {alert,publicKey,pushHost} from '../lib/alerts.mjs';
 import {begin,step,saved} from '../lib/bot.mjs';
 import {courses,prices} from '../machines.mjs';
@@ -16,19 +16,30 @@ const cookie=(v,age)=>({'set-cookie':`hg=${v}; Path=/api; HttpOnly; Secure; Same
 const session=ver=>{const v=`${Date.now()+DAYS*864e5}.${ver}`;return cookie(`${v}.${mac('session',v)}`,DAYS*86400)};
 const signedIn=async r=>{const m=/(?:^|;\s*)hg=(\d+)\.(\d+)\.([\w-]+)/.exec(r.headers.get('cookie')||'');if(!m||!same(mac('session',`${m[1]}.${m[2]}`),m[3])||+m[1]<Date.now())return false;return(await settings()).session_ver===+m[2]};
 
-const fromNames={gearbot:'GearBot',form:'the website form',whatsapp:'WhatsApp'};
+const fromNames={gearbot:'GearBot',form:'the website form',online:'the booking page',whatsapp:'WhatsApp'};
 // Saves a new lead, notes it, and alerts the owner's phone.
-const lead=async b=>{const wait=regulated(b.course)&&!(await site()).trains.includes(b.course),r=await saveLead(wait?{...b,preferred:'Waiting list'}:b);if(r.fresh){await note(r.id,`Came in from ${fromNames[b.source]}`);await alert(wait?'New on the waiting list':'New booking request',`${course(b.course)?.n||'No machine chosen'}${b.town?', '+str(b.town,60):''}`,`/admin#b${r.id}`)}return r.ref};
+const lead=async b=>{const s=publicSettings((await settings()).data),wait=regulated(b.course)&&!covered(s,b.course),p=s.prices[b.course];if(wait)b={...b,date:null,preferred:'Waiting list'};
+ const r=await saveLead({...b,time:s.start,places:s.class_size,total:!wait&&p&&p[0]===p[1]?p[0]*100:null});if(r.full)return r;
+ if(r.fresh){await note(r.id,`Came in from ${fromNames[b.source]}${b.date?`, for ${dateText(b.date,true)}`:''}`);await alert(wait?'New on the waiting list':b.date?`New booking for ${dateText(b.date)}`:'New booking request',`${course(b.course)?.n||'No machine chosen'}${b.town?', '+str(b.town,60):''}`,`/admin#b${r.id}`)}return r};
 const note=(id,what)=>q('insert into app.events(booking_id,what) values($1,$2)',[id,what.slice(0,300)]);
 const R=c=>'R'+(c/100).toLocaleString('en-US');
 const statusNames={new:'New lead',contacted:'Contacted',confirmed:'Confirmed',completed:'Completed',cancelled:'Cancelled'};
 
 const list=`select b.id,b.created_at,b.source,b.status,b.name,b.phone,b.town,b.experience,b.question,b.id_enc is not null has_id,b.course_id,b.preferred,
- b.training_date::text,b.training_time,b.total,b.completed_on::text,b.notes,b.consent_at,b.invoice_no,b.invoice_token,b.cert_no,b.cert_token,b.follow_up::text,b.reminded_on::text,
+ b.training_date::text,b.training_time,b.total,b.completed_on::text,b.notes,b.consent_at,b.invoice_no,b.invoice_token,b.cert_no,b.cert_token,b.follow_up::text,b.reminded_on::text,b.book_token,
  coalesce((select sum(amount) from app.payments p where p.booking_id=b.id),0)::int paid from app.bookings b`;
 const one=async id=>(await q(list+' where b.id=$1',[+id||0]))[0]||fail(404,'That booking no longer exists.');
-const publicSettings=d=>({business:d.business||'HeavyGear Training',address:d.address||'',email:d.email||'',reg:d.reg||'',bank:d.bank||'',deposit:d.deposit??50,instructor:d.instructor||'',accreditation:d.accreditation||'',issuer:d.issuer||'',covers:d.covers||[],class_size:d.class_size??10,whatsapp:d.whatsapp||PHONE,prices:d.prices||{}});
+const publicSettings=d=>({business:d.business||'HeavyGear Training',address:d.address||'',email:d.email||'',reg:d.reg||'',bank:d.bank||'',deposit:d.deposit??50,instructor:d.instructor||'',accreditation:d.accreditation||'',issuer:d.issuer||'',covers:d.covers||[],class_size:d.class_size??10,days:d.days||[1,2,3,4,5],days_set:!!d.days,start:d.start||'08:00',notice:d.notice??2,off:d.off||[],holidays:!!d.holidays,whatsapp:d.whatsapp||PHONE,prices:d.prices||{}});
 const site=async()=>{const s=publicSettings((await settings()).data);const trains=courses.filter(c=>c.code&&covered(s,c.id)).map(c=>c.id);return{whatsapp:s.whatsapp,prices:s.prices,trains,allLifting:trains.length===courses.filter(c=>c.code).length}};
+
+// Dates with places left, for each course: open(id) gives [{date,left}]. Every booking that isn't cancelled holds a place.
+const diary=async()=>{const s=publicSettings((await settings()).data),days=trainingDays(s),taken={};
+ if(days.length)for(const r of await q(`select course_id||training_date::text k,count(*)::int n from app.bookings where status<>'cancelled' and course_id is not null and training_date between $1 and $2 group by 1`,[days[0],days.at(-1)]))taken[r.k]=r.n;
+ return id=>regulated(id)&&!covered(s,id)?[]:days.map(date=>({date,left:s.class_size-(taken[id+date]||0)})).filter(x=>x.left>0)};
+const botSite=async()=>{const[a,open]=await Promise.all([site(),diary()]);return{...a,open:id=>open(id).map(x=>x.date)}};
+const home='https://heavygear.vercel.app';
+// Saves what the customer told GearBot. If the date filled up meanwhile, it stays a request without a date.
+const botLead=async(s,source)=>{let r=await lead({...s,source});if(r.full){s={...s,date:null};r=await lead({...s,source,preferred:'Asked for a full date'})}return{s,ref:r.ref,link:`/booking.html#${r.token}`}};
 
 // True when the accreditation in Settings is complete and names this machine.
 const covered=(s,id)=>!!(s.accreditation&&s.issuer&&s.covers.includes(id));
@@ -73,6 +84,8 @@ const admin={
   else if(b.action==='later'){await q('update app.bookings set follow_up=$1 where id=$2',[addDays(t,3),x.id]);await note(x.id,'Follow-up moved by 3 days')}
   else if(b.action==='reminded'){await q('update app.bookings set reminded_on=$1 where id=$2',[t,x.id]);await note(x.id,'You sent a reminder')}
   else if(b.action==='cancelled'){if(x.cert_no)fail(400,'This booking has a certificate, so it can’t be cancelled.');await q(`update app.bookings set status='cancelled',follow_up=null where id=$1`,[x.id]);await note(x.id,'Cancelled')}
+  else if(b.action==='confirmed'){if(!['new','contacted'].includes(x.status)||!x.training_date||!x.course_id)fail(400,'Save the machine and training date first.');if(x.training_date<t)fail(400,'That training date has passed. Choose a new date first.');await closed(x.course_id);
+   await q(`update app.bookings set status='confirmed',follow_up=null,reminded_on=$2 where id=$1`,[x.id,t]);await note(x.id,`Confirmed for ${dateText(x.training_date,true)}`);if(x.total)await admin.invoice(b)}
   else if(b.action==='completed'){if(x.status!=='confirmed'||!x.training_date||x.training_date>t)fail(400,'Only a confirmed booking whose training date has come can be completed.');await closed(x.course_id);
    await q(`update app.bookings set status='completed',completed_on=training_date where id=$1`,[x.id]);await note(x.id,'Training completed')}
   else fail(400,'Not valid');return{}},
@@ -86,7 +99,9 @@ const admin={
  async settings(b){const d=Number(b.deposit);if(!(d>=0&&d<=100))fail(400,'The deposit must be between 0 and 100 percent.');
   const whatsapp=phoneOf(b.whatsapp)||fail(400,'Check your WhatsApp number.'),own={};
   for(const c of courses){const lo=str(b['lo-'+c.id]),hi=str(b['hi-'+c.id]);if(!lo&&!hi)continue;const p=[cents(lo||hi)/100,cents(hi||lo)/100].map(Math.round);if(!p[0]||p[1]<p[0])fail(400,`Check the ${c.n} price. The highest can’t be less than the lowest.`);own[c.id]=p}
-  await q('update app.settings set data=$1 where id=1',[{business:str(b.business,120),address:str(b.address,300),email:str(b.email,120),reg:str(b.reg,60),bank:str(b.bank,500),deposit:d,class_size:Math.min(500,Math.max(1,Math.round(+b.class_size)||10)),instructor:str(b.instructor,120),accreditation:str(b.accreditation,80),issuer:['TETA','QCTO'].includes(b.issuer)?b.issuer:'',covers:(Array.isArray(b.covers)?b.covers:[]).filter(course),whatsapp,prices:own}]);return{}}};
+  await q('update app.settings set data=$1 where id=1',[{business:str(b.business,120),address:str(b.address,300),email:str(b.email,120),reg:str(b.reg,60),bank:str(b.bank,500),deposit:d,class_size:Math.min(500,Math.max(1,Math.round(+b.class_size)||10)),
+   ...Array.isArray(b.days)&&{days:[0,1,2,3,4,5,6].filter(n=>b.days.map(Number).includes(n))},start:/^([01]\d|2[0-3]):[0-5]\d$/.test(b.start)?b.start:'08:00',notice:Math.min(30,Math.max(1,Math.round(+b.notice)||2)),holidays:!!b.holidays,
+   off:(Array.isArray(b.off)?b.off:[]).slice(0,100).map(x=>{const[a,z]=[day(x?.[0]),day(x?.[1])];if(!a||!z||z<a)fail(400,'Check the dates you are closed.');return[a,z]}).filter(x=>x[1]>=today()).sort(),instructor:str(b.instructor,120),accreditation:str(b.accreditation,80),issuer:['TETA','QCTO'].includes(b.issuer)?b.issuer:'',covers:(Array.isArray(b.covers)?b.covers:[]).filter(course),whatsapp,prices:own}]);return{}}};
 
 const show=async t=>{
  t=str(t,60);if(t.length<30)return null;
@@ -95,6 +110,14 @@ const show=async t=>{
  const s=publicSettings((await settings()).data),c=course(b.course_id).n;
  if(b.cert_token===t)return{kind:'certificate',no:b.cert_no,name:b.name,course:c,date:b.cd,instructor:s.instructor,accreditation:covered(s,b.course_id)?`${s.issuer} accreditation number ${s.accreditation}`:''};
  return{kind:'invoice',no:b.invoice_no,date:b.idate,name:b.name,course:c,training:b.td,total:b.total,paid:b.paid,deposit:Math.round(b.total*s.deposit/100),percent:s.deposit,business:s.business,address:s.address,email:s.email,reg:s.reg,bank:s.bank,phone:localPhone(s.whatsapp)}};
+
+// The customer's own page. It leaves out the phone number, ID and surname, because links get shared.
+const follow=async t=>{
+ t=str(t,80);if(t.length<40)return null;
+ const[b]=await q(list+' where b.book_token=$1',[t]);if(!b)return null;
+ const s=publicSettings((await settings()).data),ok=['confirmed','completed'].includes(b.status),wait=!ok&&b.status!=='cancelled'&&regulated(b.course_id)&&!covered(s,b.course_id);
+ return{ref:'HG'+(1000+b.id),name:b.name.split(' ')[0],course:course(b.course_id)?.n||'',status:wait?'waiting':b.status,date:b.training_date,time:b.training_time,preferred:b.preferred,address:s.address,whatsapp:s.whatsapp,
+  price:b.course_id?priceText(b.course_id,s):'',total:b.total,...ok&&b.total!=null&&{paid:b.paid,deposit:Math.round(b.total*s.deposit/100),bank:s.bank},...b.invoice_token&&{invoice:b.invoice_token},...b.cert_token&&{certificate:b.cert_token}}};
 
 // WhatsApp stays off until the four WA_ settings are filled in on Vercel.
 const whatsapp=async(r,url)=>{
@@ -106,8 +129,8 @@ const whatsapp=async(r,url)=>{
   const phone=String(m.from),id=mac('chat',phone);
   const[row]=await q(`select state from app.chats where id=$1 and updated_at>now()-interval '1 day'`,[id]);
   let s=row&&JSON.parse(dec('chat',row.state));if(s?.last===m.id)continue;
-  let out=s?step(s,m.text?.body||'',await site()):begin('whatsapp',phone,await site());
-  if(out.save)out=saved(out.state,await lead({...out.state,source:'whatsapp'}));
+  let out=s?step(s,m.text?.body||'',await botSite()):begin('whatsapp',phone,await site());
+  if(out.save){const x=await botLead(out.state,'whatsapp');out=saved(x.s,x.ref,home+x.link)}
   await q('insert into app.chats(id,state) values($1,$2) on conflict(id) do update set state=excluded.state,updated_at=now()',[id,enc('chat',JSON.stringify({...out.state,last:m.id}))]);
   const body=[...out.replies,out.options.map((o,i)=>`${i+1}. ${o}`).join('\n')].filter(Boolean).join('\n\n');
   const sent=await fetch(`https://graph.facebook.com/v24.0/${WA_PHONE_ID}/messages`,{method:'POST',headers:{authorization:'Bearer '+WA_TOKEN,'content-type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',to:phone,text:{body}})});
@@ -139,14 +162,25 @@ const route=async r=>{
  let b;try{b=JSON.parse(raw)}catch{fail(400,'Not valid')}if(!b||typeof b!=='object')fail(400,'Not valid');
  if(path==='chat'){
   let s;try{s=b.state&&JSON.parse(dec('chat',b.state))}catch{}
-  let out=s?step(s,str(b.text,500),await site()):begin('web',undefined,await site());
+  let out=s?step(s,str(b.text,500),await botSite()):begin('web',undefined,await site());
   if(out.save){if(!await allow('lead',ip(r),10,60))fail(429,'Too many bookings from this connection. Please WhatsApp us instead.');
-   const s=out.state,ref=await lead({...s,source:'gearbot'});out={...saved(s,ref),ref,course:course(s.course).n}}
-  return json({state:enc('chat',JSON.stringify(out.state)),replies:out.replies,options:out.options,ref:out.ref,course:out.course,person:out.person})}
+   const{s,ref,link}=await botLead(out.state,'gearbot');out={...saved(s,ref),ref,link,course:course(s.course).n}}
+  return json({state:enc('chat',JSON.stringify(out.state)),replies:out.replies,options:out.options,ref:out.ref,course:out.course,link:out.link,person:out.person})}
  if(path==='enquiry'){
   const name=str(b.name,120),phone=phoneOf(b.phone);if(name.length<2||b.agree!==true)fail(400,'Please fill in your name and tick the box.');if(!phone)fail(400,'Please check your WhatsApp number.');
   if(!await allow('lead',ip(r),10,60))fail(429,'Too many enquiries from this connection.');
-  return json({ref:await lead({dedupe:token(),source:'form',name,phone,town:str(b.town),experience:str(b.experience),question:str(b.question,1000),course:course(b.course)?b.course:null})})}
+  const{ref}=await lead({dedupe:token(),source:'form',name,phone,town:str(b.town),experience:str(b.experience),question:str(b.question,1000),course:course(b.course)?b.course:null});return json({ref})}
+ if(path==='slots'){if(!course(b.course))fail(400,'Choose a machine from the list.');const s=publicSettings((await settings()).data);
+  return json({waiting:regulated(b.course)&&!covered(s,b.course),dates:(await diary())(b.course),start:s.start,address:s.address,price:priceText(b.course,s),fixed:!!s.prices[b.course]})}
+ if(path==='book'){
+  const name=str(b.name,120),phone=phoneOf(b.phone);if(!course(b.course))fail(400,'Choose a machine from the list.');if(name.length<3||b.agree!==true)fail(400,'Please fill in your full name and tick the box.');if(!phone)fail(400,'Please check your WhatsApp number.');
+  const idNumber=str(b.id_number)?idOf(b.id_number)||fail(400,'That ID or passport number doesn’t look right. Check it, or leave it empty and give it to us later.'):null;
+  const s=publicSettings((await settings()).data),wait=regulated(b.course)&&!covered(s,b.course),date=wait?null:day(b.date)||fail(400,'Choose a training date.');
+  if(date&&!trainingDays(s).includes(date))fail(409,'That date isn’t open for booking. Please choose another one.');
+  if(!await allow('lead',ip(r),10,60))fail(429,'Too many bookings from this connection. Please WhatsApp us instead.');
+  const x=await lead({dedupe:/^[\w-]{32,40}$/.test(b.key)?'page:'+b.key:token(),source:'online',name,phone,idNumber,date,town:str(b.town),experience:str(b.experience),question:str(b.question,1000),course:b.course});
+  if(x.full)fail(409,'The last place on that date has just been taken. Please choose another one.');return json({ref:x.ref,token:x.token})}
+ if(path==='booking')return json(await follow(b.t)||fail(404,'We can’t find this booking. Check the link, or WhatsApp us.'));
  if(path==='document')return json(await show(b.t)||fail(404,'We can’t find this document. Check the link, or ask HeavyGear for a new one.'));
  if(path==='setup'){
   if(!await allow('login',ip(r),10,15))fail(429,'Too many tries. Wait 15 minutes.');
