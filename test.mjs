@@ -1,7 +1,7 @@
 // Needs an empty Postgres with the files in db/ loaded, in order: DATABASE_URL=... DATABASE_SSL=off npm test
 import test from 'node:test';import assert from 'node:assert/strict';import {createHmac} from 'node:crypto';
 process.env.APP_SECRET??='test-secret-test-secret-test-secret-1234';
-const app=(await import('./api/index.mjs')).default;const {q,sha,idOf,phoneOf,addDays,holiday}=await import('./lib/core.mjs');
+const app=(await import('./api/index.mjs')).default;const {q,sha,idOf,phoneOf,addDays,addMonths,holiday}=await import('./lib/core.mjs');
 let cookie='';
 const call=async(path,b,h={})=>{const r=await app.fetch(new Request('http://x.test/api/index?r='+path,{method:'POST',headers:{'content-type':'application/json',cookie,...h},body:JSON.stringify(b)}));return{status:r.status,cookie:r.headers.get('set-cookie')?.split(';')[0],...await r.json()}};
 const talk=async lines=>{let d=await call('chat',{});for(const text of lines)d=await call('chat',{state:d.state,text});return d};
@@ -11,7 +11,7 @@ test('GearBot keeps a waiting list for lifting machines',async()=>{
  const d=await talk(['forklift','yes','Wait Test','0821234567','Giyani']);assert.ok(!/ID:|provider/.test(d.replies[0]));
  assert.match((await call('chat',{state:d.state,text:'yes'})).replies[0],/waiting list/);assert.ok(!(await call('chat',{})).options.includes('Forklift training'))});
 test('GearBot books a course',async()=>{
- const d=await talk(['I want TLB training','yes','Thandi Test','082 123 4567','Polokwane','123','8001015009087','Weekdays']);
+ const d=await talk(['I want TLB training','yes','Thandi Test','082 123 4567','Polokwane','123','8001015009087','after harvest']);
  assert.match(d.replies[0],/ending in 9087/);assert.ok(!d.replies[0].includes(ID));
  const s=await call('chat',{state:d.state,text:'Send my booking request'});assert.match(s.ref,/^HG/);
  const twice=await call('chat',{state:d.state,text:'yes'});assert.equal(twice.ref,s.ref);
@@ -41,7 +41,7 @@ test('money, invoice and certificate',async()=>{
  await call('admin/invoice',{id:b.id});let x=(await call('admin/data',{})).bookings.find(y=>y.id===b.id);
  const inv=await call('document',{t:x.invoice_token});assert.deepEqual([inv.no,inv.total,inv.paid,inv.deposit],[1001,400000,200000,200000]);assert.ok(!JSON.stringify(inv).includes(ID));
  assert.equal((await call('admin/certificate',{id:b.id})).status,400);
- await call('admin/save',{...v,status:'completed',completed_on:D.today});
+ await call('admin/save',{...v,version:x.version,status:'completed',completed_on:D.today});
  await call('admin/settings',S);assert.match((await call('admin/certificate',{id:b.id})).error,/accreditation/);
  await call('admin/settings',{...S,issuer:'TETA',covers:['forklift']});assert.equal((await call('admin/certificate',{id:b.id})).status,200);
  await call('admin/save',{...e,total:'5000',status:'completed',completed_on:D.today});assert.equal((await call('admin/certificate',{id:e.id})).status,200);
@@ -94,7 +94,54 @@ test('lifting machines take no dates online',async()=>{
  await call('admin/save',{...b,training_date:'2030-01-01'});assert.match((await call('admin/touch',{id:b.id,action:'confirmed'})).error,/accreditation/)});
 test('GearBot offers real dates',async()=>{await q('delete from app.throttle');
  const at=await talk(['excavator','yes','Date Test','0820001113','Giyani','later']);assert.match(at.replies[0],/have places/);assert.equal(at.options.length,7);
- const say=text=>call('chat',{state:at.state,text});assert.match((await say(at.options[1])).replies[0],/Training date: /);assert.match((await say('2')).replies[0],/Training date: /);assert.match((await say('weekend please')).replies[0],/Preferred date: weekend/);
+ const say=text=>call('chat',{state:at.state,text});assert.match((await say(at.options[1])).replies[0],/Training date: /);assert.match((await say('2')).replies[0],/Training date: /);assert.match((await say('weekend please')).replies[0],/have places/);assert.match((await say('after harvest')).replies[0],/Preferred date: after harvest/);
  const done=await call('chat',{state:(await say(at.options[1])).state,text:'yes'});assert.match(done.replies[0],/holding your place/);assert.match(done.link,/^\/booking\.html#\w{64}$/)});
 test('public holidays',()=>{for(const d of ['2027-01-01','2027-03-22','2027-03-26','2027-03-29','2026-04-03','2026-08-10','2028-04-17'])assert.ok(holiday(d),d);for(const d of ['2027-01-04','2027-03-23','2027-04-02'])assert.ok(!holiday(d),d)});
+test('GearBot answers questions and passes on the rest',async()=>{await q('delete from app.throttle');
+ const first=async(...t)=>(await talk(t)).replies.join('\n');
+ assert.match(await first('how much is excavater traning?'),/Excavator training: the estimated price/);assert.match(await first('malini excavator'),/estimated price/);
+ assert.match(await first('is it accredited?'),/check with us/);assert.ok(!/123|TETA/.test(await first('is forklift accredited')));
+ assert.match(await first('excavator','yes','how much is the deposit?'),/50%[^]*full name/);assert.match(await first('excavator','yes','Will Smith'),/WhatsApp number/);
+ assert.match(await first('is there parking'),/Shall I send/);
+ await call('admin/teach',{answers:[{q:'Is there parking?',a:'Yes, parking is free.'}]});assert.match(await first('do you have parking'),/parking is free/);assert.equal((await call('admin/tryout',{text:'any parking there'})).unsure,false);
+ const d=await talk(['can my wife come too?','yes','Ask Test','0820001119']);assert.ok(d.replies,JSON.stringify(d));assert.match(d.replies[0],/a person will answer/);const b=(await call('admin/data',{})).bookings.find(b=>b.name==='Ask Test');assert.equal(b.question,'can my wife come too?')});
+const S2={business:'HeavyGear Training',deposit:50,whatsapp:'0821112222','lo-tlb':'4500','rn-tlb':'900',instructor:'I. Test',class_size:1,days:[0,1,2,3,4,5,6],holidays:true,valid_months:24};
+const row=async id=>(await call('admin/data',{})).bookings.find(b=>b.id===id);
+test('customers move and cancel online, safely',async()=>{await q('delete from app.throttle');await call('admin/settings',S2);
+ const me={name:'Move Test',phone:'0820002221',town:'T',course:'grader',agree:true},dates=(await call('slots',{course:'grader'})).dates.map(x=>x.date);
+ const a=await call('book',{...me,date:dates[5]}),b=await call('book',{...me,date:dates[6]});
+ assert.equal((await call('move',{t:a.token,date:dates[6]})).status,409);
+ const both=await Promise.all([a,b].map(x=>call('move',{t:x.token,date:dates[8]})));assert.equal(both.filter(x=>x.date===dates[8]).length,1);assert.equal(both.filter(x=>x.status===409).length,1);
+ const id=+a.ref.slice(2)-1000;assert.equal((await call('move',{t:'x'.repeat(64),date:dates[9]})).status,404);
+ const v=await row(id);assert.equal((await call('cancel',{t:a.token})).status,'cancelled');assert.match((await call('admin/save',{...v,status:'new'})).error,/changed while/);assert.equal((await call('cancel',{t:a.token})).status,400);
+ assert.equal((await row(id)).status,'cancelled')});
+test('accounts add up and can not be rewritten',async()=>{
+ const{id}=await call('admin/save',{name:'Money Test',phone:'0820003331',course_id:'grader',status:'new',total:'1000'});await call('admin/invoice',{id});
+ const key='q'.repeat(36);await Promise.all([1,2,3].map(()=>call('admin/pay',{id,amount:'600',key})));assert.equal((await row(id)).paid,60000);
+ const over=await Promise.all([1,2].map(()=>call('admin/pay',{id,amount:'400'})));assert.deepEqual(over.map(x=>x.status).sort(),[200,400]);
+ let D=await call('admin/data',{});const p=D.payments.filter(x=>x.booking_id===id);assert.equal(new Set(p.map(x=>x.no)).size,2);assert.equal((await call('document',{t:p[0].token})).kind,'receipt');
+ assert.equal((await call('admin/remove',{id})).status,400);assert.match((await call('admin/save',{...await row(id),total:'900'})).error,/Invoice/);
+ for(const s of ['update app.payments set delta=1','delete from app.payments','delete from app.invoices','update app.invoices set amount=1'])await assert.rejects(q(s));
+ assert.equal((await call('admin/refund',{id,amount:'100'})).status,400);assert.equal((await call('admin/refund',{id,amount:'100',reason:'Discount'})).status,200);assert.equal((await call('admin/refund',{id,amount:'5000',reason:'x'})).status,400);
+ const last=p.find(x=>x.amount===40000);assert.equal((await call('admin/correct',{payment:last.id,reason:'Typed twice'})).status,200);await call('admin/correct',{payment:last.id,reason:'again'});assert.equal((await row(id)).paid,50000);assert.equal((await call('document',{t:last.token})).wrong,true);
+ const inv=D.invoices.find(x=>x.booking_id===id);assert.equal((await call('admin/credit',{id,reason:'Wrong price'})).status,200);assert.ok((await call('document',{t:inv.token})).credited);
+ assert.equal((await call('admin/save',{...await row(id),total:'900'})).status,200);await call('admin/invoice',{id});D=await call('admin/data',{});const nos=D.invoices.filter(x=>x.kind==='invoice').map(x=>x.no).sort();assert.deepEqual(nos,nos.map((_,i)=>nos[0]+i));
+ const e=await call('admin/expense',{amount:'250.50',category:'Fuel',supplier:'Garage'});assert.equal(e.status,200);assert.equal((await call('admin/expense',{amount:'1',category:'Fuel',date:addDays(D.today,1)})).status,400);
+ const x=(await call('admin/data',{})).expenses[0];await call('admin/unspend',{expense:x.id,reason:'Not ours'});assert.equal((await call('admin/data',{})).expenses.reduce((a,b)=>a+b.delta,0),0);
+ const prev=addDays(D.today.slice(0,8)+'01',-1);assert.equal((await call('admin/close',{month:D.today.slice(0,7)})).status,400);assert.equal((await call('admin/close',{month:prev.slice(0,7)})).status,200);
+ assert.match((await call('admin/expense',{amount:'5',category:'Fuel',date:prev})).error,/closed/);await call('admin/settings',S2);assert.equal((await call('admin/data',{})).settings.closed_to,prev);
+ const bk=await call('admin/backup',{});assert.ok(bk.payments.length&&!JSON.stringify(bk).includes('password'))});
+test('VAT starts on its date and leaves older invoices alone',async()=>{
+ const T=(await call('admin/data',{})).today,mk=async()=>{const{id}=await call('admin/save',{name:'Vat Test',phone:'0820004441',course_id:'grader',status:'new',total:'1150'});await call('admin/invoice',{id});return call('document',{t:(await row(id)).invoice_token})};
+ const old=await mk();assert.equal(old.vat,0);assert.equal((await call('admin/settings',{...S2,vat_no:'4123456789'})).status,400);await call('admin/settings',{...S2,vat_no:'4123456789',vat_from:addDays(T,1)});assert.equal((await mk()).vat,0);
+ await call('admin/settings',{...S2,vat_no:'4123456789',vat_from:T});const n=await mk();assert.equal(n.vat,15000);assert.equal(n.vat_no,'4123456789');await call('admin/settings',S2)});
+test('certificates end, are found and renewed',async()=>{await q('delete from app.throttle');
+ const T=(await call('admin/data',{})).today,{id}=await call('admin/save',{name:'Renew Test',phone:'0820005551',course_id:'tlb',status:'completed',completed_on:T,total:'1'});await call('admin/certificate',{id});
+ const b=await row(id);assert.equal(b.cert_expires,addMonths(T,24));assert.equal((await call('certificate',{no:b.cert_no,phone:'0820005559'})).status,404);
+ const c=await call('certificate',{no:'No. '+b.cert_no,phone:'082 000 5551'});assert.equal(c.t,b.cert_token);assert.equal((await call('slots',{course:'tlb'})).renewal,'R900');
+ const d=(await call('slots',{course:'tlb'})).dates[0].date,r=await call('book',{name:'Renew Test',phone:'0820005551',town:'x',course:'tlb',date:d,agree:true,kind:'renewal',renews:c.t}),n=(await call('admin/data',{})).bookings.find(x=>x.renews===id);
+ assert.equal(n.total,90000);assert.equal(n.kind,'renewal');assert.equal((await call('certificate',{t:c.t})).busy,true);
+ await call('admin/save',{...n,total:'900',status:'completed',completed_on:T});await call('admin/certificate',{id:n.id});assert.ok((await call('document',{t:c.t})).newer);
+ assert.equal((await call('admin/remove',{id})).status,400);assert.equal(addMonths('2027-01-31',1),'2027-02-28');
+ const h=await app.fetch(new Request('http://x.test/api/index?r=health'));assert.equal(h.status,200)});
 test('sign-in tries are limited',async()=>{let s;for(let i=0;i<12;i++)s=await call('login',{password:'no'});assert.equal(s.status,429)});

@@ -9,6 +9,9 @@ The HeavyGear Training website, with the GearBot booking chat, invoices, certifi
 
 - `gearbot.js`: the chat window. `lib/bot.mjs` holds its script, which also serves WhatsApp once the four `WA_` settings exist.
 - `book.js`: the booking page and the customer's own booking page. Open dates come from the training days, class size and closed dates in Settings (`trainingDays` in `lib/plain.mjs`), minus bookings already made.
+- `lib/money.mjs`, `db/004-accounts.sql`: invoices, receipts, refunds and expenses. Entries can't be changed or deleted, not even by the server: a mistake gets a correction entry. Numbers have no gaps.
+- `lib/answers.mjs`: how GearBot understands questions. It uses fixed rules, no AI.
+- `restore.mjs`: puts a backup file from the dashboard into an empty database that has the `db/` files loaded.
 - `admin/`: the dashboard, and the invoice and certificate page.
 - `api/index.mjs`, `lib/core.mjs`: the server. `db/`: the database, in the order the files run. `lib/alerts.mjs` and `admin/sw.js`: phone alerts. Vercel runs `/api/tidy` every morning, which needs `CRON_SECRET`.
 

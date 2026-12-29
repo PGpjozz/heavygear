@@ -12,8 +12,9 @@ const send=async text=>{
  catch(e){d={replies:[e instanceof TypeError||e instanceof SyntaxError?'I can’t connect right now. Please try again, or message us on WhatsApp.':e.message],options:text?[text]:[],person:true}}
  wait.remove();busy=false;if(d.state)state=d.state;d.replies.forEach(t=>add(t));
  const o=el('div',{className:'opts'});
+ if(d.page)o.append(el('a',{href:d.page,textContent:'Open the page'}));
  if(d.link)o.append(el('a',{href:d.link,textContent:'See your booking'}));
- if(d.ref)o.append(el('a',{href:wa(`Hi HeavyGear, I asked GearBot for ${d.course} training. My reference is ${d.ref}.`),target:'_blank',rel:'noopener',textContent:'Tell us on WhatsApp'}));
+ if(d.ref)o.append(el('a',{href:wa(`Hi HeavyGear, I sent you a message with GearBot${d.course?` about ${d.course} training`:''}. My reference is ${d.ref}.`),target:'_blank',rel:'noopener',textContent:'Tell us on WhatsApp'}));
  if(d.person)o.append(el('a',{href:wa('Hi HeavyGear, I have a question about training.'),target:'_blank',rel:'noopener',textContent:'Open WhatsApp'}));
  for(const t of d.options)o.append(el('button',{type:'button',textContent:t,onclick:()=>send(t)}));
  if(o.children.length)log.append(o);
