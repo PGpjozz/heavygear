@@ -1,10 +1,18 @@
 # HeavyGear website
 
-A static website that takes machinery operator training enquiries and passes them to a training provider. Every push to `main` can be deployed by Vercel.
+The HeavyGear Training website, with the GearBot booking chat, invoices, certificates and an admin dashboard. Every push to `main` goes live on Vercel.
 
 - `build.mjs`: page layout and text. The `site` line at the top holds the WhatsApp number. Set `live` to `true` when search engines may list the site.
 - `machines.mjs`: the courses, what each one covers, and the estimated prices (the `prices` list at the bottom).
 - `style.css`, `app.js`: the look and the enquiry form.
 - `photos/`: one photo per machine. Credits and licences are in `photos.mjs` and on the Photo credits page. Update the credit when you replace a photo.
 
-Build it with `npm run build` (Node 20 or newer, no packages to install), then open `dist/index.html`.
+- `gearbot.js`: the chat window. `lib/bot.mjs` holds its script, which also serves WhatsApp once the four `WA_` settings exist.
+- `admin/`: the dashboard, and the invoice and certificate page.
+- `api/index.mjs`, `lib/core.mjs`: the server. `db/schema.sql`: the database.
+
+Build it with `npm install && npm run build` (Node 22 or newer), then `npm run dev`. The server needs `DATABASE_URL` and `APP_SECRET` (32 or more random characters, used to encrypt ID numbers, so never lose or change it).
+
+Before going live: load `db/schema.sql`, give `heavygear_app` a login password, add both settings on Vercel, and store the hash of a one-time setup token in `app.settings.setup_hash`. The owner opens `/admin#setup=TOKEN` to choose a password.
+
+Certificates for machines with an operator code stay off until Settings holds the accreditation number, its issuer and the machines it covers.

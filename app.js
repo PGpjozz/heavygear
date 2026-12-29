@@ -1,15 +1,19 @@
 {
 const $=s=>document.querySelector(s),f=$('#ask');
 if(f){
- const pick=id=>{const o=[...$('#course').options].find(o=>o.dataset.id===id);if(o){$('#course').value=o.value;$('#course').dispatchEvent(new Event('input',{bubbles:true}))}};
+ const pick=id=>{const o=[...$('#course').options].find(o=>o.dataset.id===id);if(o)$('#course').value=o.value};
  pick(new URLSearchParams(location.search).get('machine'));
- document.addEventListener('click',e=>{const a=e.target.closest('[data-pick]');if(a)pick(a.dataset.pick)});
- const v=i=>$('#'+i).value.trim();
- f.addEventListener('submit',e=>{e.preventDefault();
-  const text=`Hi HeavyGear, my name is ${v('who')}.\nMachine: ${v('course')}\nTown: ${v('town')}\nExperience: ${v('exp')}\nMy number: ${v('tel')}${v('msg')?'\nQuestion: '+v('msg'):''}\nI agree that you may pass my details to a training provider.`,n=f.dataset.whatsapp;
-  $('#txt').textContent=text;$('#out').hidden=false;
-  if(n)$('#send').href=`https://wa.me/${n}?text=${encodeURIComponent(text)}`;
-  $('#out').scrollIntoView({block:'nearest'})});
+ const v=i=>$('#'+i).value.trim(),btn=f.querySelector('.btn');
+ f.addEventListener('submit',async e=>{e.preventDefault();btn.disabled=true;btn.textContent='Sending';
+  let ref,msg;
+  try{const r=await fetch('/api/enquiry',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:v('who'),phone:v('tel'),course:$('#course').selectedOptions[0].dataset.id,town:v('town'),experience:v('exp'),question:v('msg'),agree:$('#agree').checked})}),d=await r.json();
+   if(r.ok)ref=d.ref;else msg=d.error}catch{}
+  btn.disabled=false;btn.textContent='Send my enquiry';
+  const text=`Hi HeavyGear, my name is ${v('who')}.${ref?` My reference is ${ref}.`:''}\nMachine: ${v('course')}\nTown: ${v('town')}\nExperience: ${v('exp')}\nMy number: ${v('tel')}${v('msg')?'\nQuestion: '+v('msg'):''}`;
+  $('#done').textContent=ref?'We have your enquiry':'Your enquiry was not sent';
+  $('#txt').textContent=ref?`Your reference is ${ref}. We will contact you on WhatsApp. For a faster answer, message us now.`:(msg||'Something went wrong.')+' You can also send it to us on WhatsApp.';
+  $('#send').href=`https://wa.me/${f.dataset.whatsapp}?text=${encodeURIComponent(text)}`;
+  $('#out').hidden=false;if(ref)f.hidden=true;$('#out').scrollIntoView({block:'nearest'})});
  f.addEventListener('input',()=>{$('#out').hidden=true});
 }
 }

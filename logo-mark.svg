@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true">
+<path fill="var(--metal,#333c48)" fill-rule="evenodd" d="M88.2 42.3L97.6 43.8L97.6 56.2L88.2 57.7L85.5 66.2L92.2 72.9L84.8 83.0L76.4 78.7L69.2 84.0L70.6 93.3L58.8 97.2L54.4 88.7L45.6 88.7L41.2 97.2L29.4 93.3L30.8 84.0L23.6 78.7L15.2 83.0L7.8 72.9L14.5 66.2L11.8 57.7L2.4 56.2L2.4 43.8L11.8 42.3L14.5 33.8L7.8 27.1L15.2 17.0L23.6 21.3L30.8 16.0L29.4 6.7L41.2 2.8L45.6 11.3L54.4 11.3L58.8 2.8L70.6 6.7L69.2 16.0L76.4 21.3L84.8 17.0L92.2 27.1L85.5 33.8ZM50 21a29 29 0 1 0 0 58a29 29 0 1 0 0-58Z"/>
+<path fill="none" stroke="#e8601c" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" d="M40 58 52 33 70 44 69 56"/>
+<path fill="#e8601c" d="M60 55h15l-1 7q-3 8-14 6l4-6Z"/>
+<path fill="#e8601c" d="M27 62V49q0-3 3-3h9l6 9v7Z"/><path fill="var(--glass,#fff)" d="M31 50h6l3.500 5.500H31Z"/>
+<rect x="24" y="64" width="29" height="10" rx="5" fill="var(--metal,#333c48)"/><circle cx="30" cy="69" r="2.200" fill="#e8601c"/><circle cx="38.500" cy="69" r="2.200" fill="#e8601c"/><circle cx="47" cy="69" r="2.200" fill="#e8601c"/>
+</svg>
