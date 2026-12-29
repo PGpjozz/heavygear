@@ -13,6 +13,8 @@ The HeavyGear Training website, with the GearBot booking chat, invoices, certifi
 
 Build it with `npm install && npm run build` (Node 22 or newer), then `npm run dev`. The server needs `DATABASE_URL` and `APP_SECRET` (32 or more random characters, used to encrypt ID numbers, so never lose or change it).
 
-Before going live: load `db/schema.sql`, give `heavygear_app` a login password, add both settings on Vercel, and store the hash of a one-time setup token in `app.settings.setup_hash`. The owner opens `/admin#setup=TOKEN` to choose a password.
+The database is on Supabase (Frankfurt), reached through its transaction pooler.
+
+To set up a new copy: load `db/schema.sql`, give `heavygear_app` a login password, add both settings on Vercel, and store the hash of a one-time setup token in `app.settings.setup_hash`. The owner opens `/admin#setup=TOKEN` to choose a password.
 
 Certificates for machines with an operator code stay off until Settings holds the accreditation number, its issuer and the machines it covers.
