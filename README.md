@@ -1,6 +1,6 @@
 # HeavyGear website
 
-A static website that takes machinery operator training enquiries and passes them to a training provider. Every push to `main` can be deployed by Vercel.
+The website for HeavyGear machine operator training. Enquiries for lifting machines (forklifts, cranes and similar) go to a separate training provider. Every push to `main` can be deployed by Vercel.
 
 - `build.mjs`: page layout and text. The `site` line at the top holds the WhatsApp number. Set `live` to `true` when search engines may list the site.
 - `machines.mjs`: the courses, what each one covers, and the estimated prices (the `prices` list at the bottom).
