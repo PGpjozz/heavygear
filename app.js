@@ -5,6 +5,8 @@ fetch('/api/site').then(r=>r.ok?r.json():Promise.reject()).then(s=>{
  for(const f of all('[data-whatsapp]'))f.dataset.whatsapp=s.whatsapp;
  for(const e of all('[data-price]')){const p=s.prices[e.dataset.price];if(!p)continue;e.querySelector('span,h2').textContent='Price';e.querySelector('b').textContent=p[0]===p[1]?rand(p[0]):`${rand(p[0])} to ${rand(p[1])}`}
  for(const e of all('[data-note]'))if(s.prices[e.dataset.note])e.replaceChildren(Object.assign(document.createElement('p'),{textContent:'We confirm the final price, dates and place before you book. Ask if the medical, licence card and VAT are included.'}));
+ for(const e of all('[data-who]'))if(s.trains.includes(e.dataset.who))e.textContent='HeavyGear does this training.';
+ if(s.allLifting)for(const e of all('[data-lifting]'))e.hidden=true;
 }).catch(()=>{});
 {
 const $=s=>document.querySelector(s),f=$('#ask');

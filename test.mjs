@@ -45,8 +45,9 @@ test('money, invoice and certificate',async()=>{
  assert.equal((await call('admin/save',{...all.find(y=>y.id===e.id),total:'5000',status:'new'})).status,400);
  assert.equal((await call('document',{t:'z'.repeat(32)})).status,404)});
 test('dashboard prices reach the site and GearBot',async()=>{
- const s=await(await app.fetch(new Request('http://x.test/api/index?r=site'))).json();assert.deepEqual(s,{whatsapp:'27821112222',prices:{tlb:[4500,4500]}});
- assert.match((await talk(['tlb'])).replies[0],/The price is about R4,500|The price is R4,500/);assert.match((await talk(['person'])).replies[0],/082 111 2222/);
+ const s=await(await app.fetch(new Request('http://x.test/api/index?r=site'))).json();assert.deepEqual(s,{whatsapp:'27821112222',prices:{tlb:[4500,4500]},trains:['forklift'],allLifting:false});
+ assert.equal((await talk(['forklift'])).replies.length,2);assert.match((await talk(['reach truck'])).replies[1],/separate training provider/);
+ assert.match((await talk(['tlb'])).replies[0],/The price is R4,500/);assert.match((await talk(['person'])).replies[0],/082 111 2222/);
  assert.equal((await call('admin/settings',{deposit:50,whatsapp:'0821112222','lo-tlb':'9','hi-tlb':'5'})).status,400)});
 test('WhatsApp stays off, then answers signed messages only',async()=>{
  assert.equal((await call('whatsapp',{})).status,404);

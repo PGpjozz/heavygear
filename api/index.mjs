@@ -20,7 +20,7 @@ const list=`select b.id,b.created_at,b.source,b.status,b.name,b.phone,b.town,b.e
  coalesce((select sum(amount) from app.payments p where p.booking_id=b.id),0)::int paid from app.bookings b`;
 const one=async id=>(await q(list+' where b.id=$1',[+id||0]))[0]||fail(404,'That booking no longer exists.');
 const publicSettings=d=>({business:d.business||'HeavyGear Training',address:d.address||'',email:d.email||'',reg:d.reg||'',bank:d.bank||'',deposit:d.deposit??50,instructor:d.instructor||'',accreditation:d.accreditation||'',issuer:d.issuer||'',covers:d.covers||[],whatsapp:d.whatsapp||PHONE,prices:d.prices||{}});
-const site=async()=>{const s=publicSettings((await settings()).data);return{whatsapp:s.whatsapp,prices:s.prices}};
+const site=async()=>{const s=publicSettings((await settings()).data);const trains=courses.filter(c=>c.code&&covered(s,c.id)).map(c=>c.id);return{whatsapp:s.whatsapp,prices:s.prices,trains,allLifting:trains.length===courses.filter(c=>c.code).length}};
 
 // True when the accreditation in Settings is complete and names this machine.
 const covered=(s,id)=>!!(s.accreditation&&s.issuer&&s.covers.includes(id));

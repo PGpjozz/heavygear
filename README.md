@@ -3,7 +3,7 @@
 The HeavyGear Training website, with the GearBot booking chat, invoices, certificates and an admin dashboard. Every push to `main` goes live on Vercel.
 
 - `build.mjs`: page layout and text. The `site` line at the top holds the WhatsApp number. Set `live` to `true` when search engines may list the site.
-- `machines.mjs`: the courses, what each one covers, and the estimated prices (the `prices` list at the bottom).
+- `machines.mjs`: the courses, what each one covers, and price estimates. Prices and the WhatsApp number set in the dashboard replace the built-in ones when a page opens (`app.js`).
 - `style.css`, `app.js`: the look and the enquiry form.
 - `photos/`: one photo per machine. Credits and licences are in `photos.mjs` and on the Photo credits page. Update the credit when you replace a photo.
 
