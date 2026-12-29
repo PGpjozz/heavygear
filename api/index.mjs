@@ -25,6 +25,8 @@ const site=async()=>{const s=publicSettings((await settings()).data);const train
 // True when the accreditation in Settings is complete and names this machine.
 const covered=(s,id)=>!!(s.accreditation&&s.issuer&&s.covers.includes(id));
 
+const closed=async id=>{if(regulated(id)&&!covered(publicSettings((await settings()).data),id))fail(400,`${course(id).n} training opens once your accreditation covers it. Fill in the accreditation part of Settings first. Until then, keep this person on the waiting list.`)};
+
 const admin={
  async data(){const[bookings,payments,s]=await Promise.all([q(list+' order by b.id desc'),q('select id,booking_id,amount,paid_on::text,method from app.payments order by paid_on desc,id desc'),settings()]);
   return{bookings,payments,settings:publicSettings(s.data),today:today(),courses:courses.map(c=>({id:c.id,n:c.n,regulated:regulated(c.id),guess:prices[c.id]?.slice(0,2)}))}},
@@ -35,6 +37,7 @@ const admin={
   const total=str(b.total)?cents(b.total):null,done=day(b.completed_on),date=day(b.training_date);
   if(status==='confirmed'&&!date)fail(400,'Add the training date before you confirm the booking.');
   if(status==='completed'&&!done)fail(400,'Add the date the training was completed.');
+  if(['confirmed','completed'].includes(status)&&b.course_id)await closed(b.course_id);
   if(done&&done>today())fail(400,'The completion date can’t be in the future.');
   const v=[name,phone,str(b.town,120),b.course_id||null,date,str(b.training_time,20),total,status,done,str(b.notes,2000)];
   let id=+b.id;
@@ -43,15 +46,15 @@ const admin={
   else id=(await q(`insert into app.bookings(name,phone,town,course_id,training_date,training_time,total,status,completed_on,notes,source) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'manual') returning id`,v))[0].id;
   if(str(b.id_number)){const n=idOf(b.id_number)||fail(400,'The other details are saved, but that ID or passport number doesn’t look right.');await q('update app.bookings set id_enc=$1 where id=$2',[enc('id',n),id])}
   return{id}},
- async pay(b){const x=await one(b.id),a=cents(b.amount);if(!a)fail(400,'Enter the amount paid.');if(x.total==null)fail(400,'Save the course price first.');if(a>x.total-x.paid)fail(400,'That is more than the balance due.');
+ async pay(b){const x=await one(b.id),a=cents(b.amount);await closed(x.course_id);if(!a)fail(400,'Enter the amount paid.');if(x.total==null)fail(400,'Save the course price first.');if(a>x.total-x.paid)fail(400,'That is more than the balance due.');
   await q('insert into app.payments(booking_id,amount,paid_on,method) values($1,$2,$3,$4)',[x.id,a,day(b.paid_on)||today(),str(b.method,40)]);return{}},
  async unpay(b){await q('delete from app.payments where id=$1',[+b.payment||0]);return{}},
- async invoice(b){const x=await one(b.id);if(!x.course_id||!x.total)fail(400,'Save the course and price first.');
+ async invoice(b){const x=await one(b.id);if(!x.course_id||!x.total)fail(400,'Save the course and price first.');await closed(x.course_id);
   if(!x.invoice_no)await q(`update app.bookings set invoice_no=nextval('app.invoice_no'),invoice_token=$1,invoice_date=$2 where id=$3 and invoice_no is null`,[token(),today(),x.id]);return{}},
  async certificate(b){const x=await one(b.id),s=publicSettings((await settings()).data);
   if(x.status!=='completed'||!x.course_id)fail(400,'Mark the training as completed first.');
   if(!s.instructor)fail(400,'Add the instructor’s name in Settings first.');
-  if(regulated(x.course_id)&&!covered(s,x.course_id))fail(400,`${course(x.course_id).n} training needs TETA or QCTO accreditation. In Settings, add the number, who issued it, and tick this machine if your accreditation letter names it.`);
+  await closed(x.course_id);
   if(!x.cert_no)await q(`update app.bookings set cert_no=nextval('app.cert_no'),cert_token=$1,cert_date=$2 where id=$3 and cert_no is null`,[token(),today(),x.id]);return{}},
  async idnumber(b){const[x]=await q('select id_enc from app.bookings where id=$1',[+b.id||0]);return{id_number:x?.id_enc?dec('id',x.id_enc):''}},
  async remove(b){await q('delete from app.bookings where id=$1',[+b.id||0]);return{}},
@@ -78,7 +81,7 @@ const whatsapp=async(r,url)=>{
   const phone=String(m.from),id=mac('chat',phone);
   const[row]=await q(`select state from app.chats where id=$1 and updated_at>now()-interval '1 day'`,[id]);
   let s=row&&JSON.parse(dec('chat',row.state));if(s?.last===m.id)continue;
-  let out=s?step(s,m.text?.body||'',await site()):begin('whatsapp',phone);
+  let out=s?step(s,m.text?.body||'',await site()):begin('whatsapp',phone,await site());
   if(out.save)out=saved(out.state,await saveLead({...out.state,source:'whatsapp'}));
   await q('insert into app.chats(id,state) values($1,$2) on conflict(id) do update set state=excluded.state,updated_at=now()',[id,enc('chat',JSON.stringify({...out.state,last:m.id}))]);
   const body=[...out.replies,out.options.map((o,i)=>`${i+1}. ${o}`).join('\n')].filter(Boolean).join('\n\n');
@@ -99,7 +102,7 @@ const route=async r=>{
  let b;try{b=JSON.parse(raw)}catch{fail(400,'Not valid')}if(!b||typeof b!=='object')fail(400,'Not valid');
  if(path==='chat'){
   let s;try{s=b.state&&JSON.parse(dec('chat',b.state))}catch{}
-  let out=s?step(s,str(b.text,500),await site()):begin();
+  let out=s?step(s,str(b.text,500),await site()):begin('web',undefined,await site());
   if(out.save){if(!await allow('lead',ip(r),10,60))fail(429,'Too many bookings from this connection. Please WhatsApp us instead.');
    const s=out.state,ref=await saveLead({...s,source:'gearbot'});out={...saved(s,ref),ref,course:course(s.course).n}}
   return json({state:enc('chat',JSON.stringify(out.state)),replies:out.replies,options:out.options,ref:out.ref,course:out.course,person:out.person})}

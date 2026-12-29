@@ -17,4 +17,4 @@ The database is on Supabase (Frankfurt), reached through its transaction pooler.
 
 To set up a new copy: load `db/schema.sql`, give `heavygear_app` a login password, add both settings on Vercel, and store the hash of a one-time setup token in `app.settings.setup_hash`. The owner opens `/admin#setup=TOKEN` to choose a password.
 
-Certificates for machines with an operator code stay off until Settings holds the accreditation number, its issuer and the machines it covers.
+Machines with an operator code show "Opening soon" with a waiting list. Bookings, payments, invoices and certificates for them open when Settings holds the accreditation number, its issuer and the machines it covers.
